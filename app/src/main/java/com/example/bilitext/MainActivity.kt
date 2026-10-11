@@ -184,6 +184,18 @@ private data class PlaybackSource(
     val audioUrl: String
 )
 
+private data class PlayerQuality(val label: String, val qn: Int)
+
+private val playerQualities = listOf(
+    PlayerQuality("自动", 0),
+    PlayerQuality("1080P", 80),
+    PlayerQuality("720P", 64),
+    PlayerQuality("480P", 32),
+    PlayerQuality("360P", 16)
+)
+
+private val playerRates = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
 private val demoVideos = listOf(
     VideoItem("BV1PTHS6MEC5", "极限战场首曝：首测实机展示", "极限战场", "热门视频，打开后可直接在应用内播放。", "08:26", "447.3万", "刚刚", "热门"),
     VideoItem("BV1rAp46vEaB", "《绝区零》3.3 版本 PV：重返天空的旅程", "绝区零", "热门视频，打开后可直接在应用内播放。", "01:42", "热门", "近期", "游戏"),
@@ -1035,6 +1047,12 @@ private fun DetailScreen(
     var comments by remember(video.id) { mutableStateOf(emptyList<VideoComment>()) }
     var commentsLoading by remember(video.id) { mutableStateOf(true) }
     var commentsError by remember(video.id) { mutableStateOf("") }
+    var playbackRate by rememberSaveable(video.id) { mutableStateOf(1f) }
+    var quality by rememberSaveable(video.id) { mutableStateOf(0) }
+    var danmakuEnabled by rememberSaveable(video.id) { mutableStateOf(true) }
+    var subtitlesEnabled by rememberSaveable(video.id) { mutableStateOf(true) }
+    var danmakuOpacity by rememberSaveable(video.id) { mutableStateOf(1f) }
+    var showPlayerSettings by remember { mutableStateOf(false) }
     LaunchedEffect(video.id, cookie) {
         runCatching { BiliApi.pages(video.id, cookie) }
             .onSuccess {
@@ -1093,9 +1111,28 @@ private fun DetailScreen(
                         }
                         Spacer(Modifier.height(14.dp))
                     }
-                    OfficialVideoPlayer(video, cookie, selectedPage, continueVideoInBackground)
+                    OfficialVideoPlayer(
+                        video = video,
+                        cookie = cookie,
+                        pageNumber = selectedPage,
+                        continueVideoInBackground = continueVideoInBackground,
+                        quality = quality,
+                        playbackRate = playbackRate,
+                        danmakuEnabled = danmakuEnabled,
+                        subtitlesEnabled = subtitlesEnabled,
+                        danmakuOpacity = danmakuOpacity
+                    )
                     Spacer(Modifier.height(10.dp))
-                    Text("官方播放器 · 支持全屏、弹幕、清晰度和倍速", color = Dim, style = MaterialTheme.typography.labelMedium)
+                    PlayerControlBar(
+                        playbackRate = playbackRate,
+                        quality = quality,
+                        danmakuEnabled = danmakuEnabled,
+                        subtitlesEnabled = subtitlesEnabled,
+                        onOpenSettings = { showPlayerSettings = true },
+                        onToggleDanmaku = { danmakuEnabled = !danmakuEnabled }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("双击画面快进或快退 10 秒，长按画面临时 2 倍速", color = Dim, style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(26.dp))
                     Surface(color = PanelRaised, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -1138,6 +1175,127 @@ private fun DetailScreen(
             }
         }
     }
+
+    if (showPlayerSettings) {
+        PlayerSettingsDialog(
+            playbackRate = playbackRate,
+            quality = quality,
+            danmakuEnabled = danmakuEnabled,
+            subtitlesEnabled = subtitlesEnabled,
+            danmakuOpacity = danmakuOpacity,
+            onPlaybackRateChanged = { playbackRate = it },
+            onQualityChanged = { quality = it },
+            onDanmakuChanged = { danmakuEnabled = it },
+            onSubtitlesChanged = { subtitlesEnabled = it },
+            onDanmakuOpacityChanged = { danmakuOpacity = it },
+            onDismiss = { showPlayerSettings = false }
+        )
+    }
+}
+
+@Composable
+private fun PlayerControlBar(
+    playbackRate: Float,
+    quality: Int,
+    danmakuEnabled: Boolean,
+    subtitlesEnabled: Boolean,
+    onOpenSettings: () -> Unit,
+    onToggleDanmaku: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedButton(
+            onClick = onOpenSettings,
+            border = BorderStroke(1.dp, Line),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+            shape = RoundedCornerShape(7.dp)
+        ) {
+            Icon(Icons.Default.Settings, contentDescription = "播放器设置", tint = Signal, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("设置", color = Ink)
+        }
+        TextButton(onClick = onToggleDanmaku) {
+            Text(if (danmakuEnabled) "弹幕开" else "弹幕关", color = if (danmakuEnabled) Signal else Muted)
+        }
+        Text("${playbackRate}x", color = Muted, style = MaterialTheme.typography.labelMedium)
+        Text(playerQualities.firstOrNull { it.qn == quality }?.label ?: "自动", color = Muted, style = MaterialTheme.typography.labelMedium)
+        if (!subtitlesEnabled) Text("字幕关", color = Muted, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun PlayerSettingsDialog(
+    playbackRate: Float,
+    quality: Int,
+    danmakuEnabled: Boolean,
+    subtitlesEnabled: Boolean,
+    danmakuOpacity: Float,
+    onPlaybackRateChanged: (Float) -> Unit,
+    onQualityChanged: (Int) -> Unit,
+    onDanmakuChanged: (Boolean) -> Unit,
+    onSubtitlesChanged: (Boolean) -> Unit,
+    onDanmakuOpacityChanged: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PanelRaised,
+        title = { Text("播放器设置", color = Ink) },
+        text = {
+            Column {
+                Text("画质", color = Signal, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(7.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(playerQualities, key = { it.qn }) { option ->
+                        OutlinedButton(
+                            onClick = { onQualityChanged(option.qn) },
+                            border = BorderStroke(1.dp, if (quality == option.qn) Signal else Line),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(6.dp)
+                        ) { Text(option.label, color = if (quality == option.qn) Signal else Muted, style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+                Spacer(Modifier.height(15.dp))
+                Text("播放速度", color = Signal, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(7.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(playerRates, key = { it }) { rate ->
+                        OutlinedButton(
+                            onClick = { onPlaybackRateChanged(rate) },
+                            border = BorderStroke(1.dp, if (playbackRate == rate) Signal else Line),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(6.dp)
+                        ) { Text("${rate}x", color = if (playbackRate == rate) Signal else Muted, style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+                Spacer(Modifier.height(15.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("弹幕", color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text("显示、隐藏和调节透明度", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Switch(checked = danmakuEnabled, onCheckedChange = onDanmakuChanged)
+                }
+                if (danmakuEnabled) {
+                    Text("弹幕透明度", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    Slider(value = danmakuOpacity, onValueChange = onDanmakuOpacityChanged, valueRange = 0.2f..1f, steps = 7)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("字幕", color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text("使用视频提供的字幕轨道", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Switch(checked = subtitlesEnabled, onCheckedChange = onSubtitlesChanged)
+                }
+                Spacer(Modifier.height(9.dp))
+                Text("长按视频画面会临时切换到 2 倍速，松手恢复当前速度。", color = Dim, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成", color = Signal) } }
+    )
 }
 
 @Composable
@@ -1286,17 +1444,52 @@ private fun AudioPlayerScreen(video: VideoItem, onBack: () -> Unit) {
     }
 }
 
+private const val LONG_PRESS_PLAYER_TAG = "bili_text_long_press"
+
+private fun playerControlScript(rate: Float, danmaku: Boolean, subtitles: Boolean, opacity: Float): String {
+    val safeRate = rate.coerceIn(0.25f, 4f)
+    val safeOpacity = opacity.coerceIn(0.1f, 1f)
+    return """(function(){
+        var v=document.querySelector('video');
+        if(v){v.__biliTextBaseRate=$safeRate;v.playbackRate=$safeRate;}
+        var dmSelectors='[class*="danmaku"],[id*="danmaku"],[class*="dm-layer"],[class*="dm-item"],[id*="dm-layer"]';
+        document.querySelectorAll(dmSelectors).forEach(function(el){
+            el.style.display=${if (danmaku) "''" else "'none'"};
+            el.style.opacity='$safeOpacity';
+        });
+        if(v&&v.textTracks){Array.prototype.forEach.call(v.textTracks,function(track){track.mode=${if (subtitles) "'showing'" else "'disabled'"};});}
+        document.querySelectorAll('[class*="subtitle"],[class*="caption"]').forEach(function(el){el.style.opacity=${if (subtitles) "'1'" else "'0'"};});
+    })();""".trimIndent()
+}
+
 @Composable
-private fun OfficialVideoPlayer(video: VideoItem, cookie: String, pageNumber: Int = 1, continueVideoInBackground: Boolean = false) {
-    val playerUrl = remember(video.id, pageNumber) {
+private fun OfficialVideoPlayer(
+    video: VideoItem,
+    cookie: String,
+    pageNumber: Int = 1,
+    continueVideoInBackground: Boolean = false,
+    quality: Int = 0,
+    playbackRate: Float = 1f,
+    danmakuEnabled: Boolean = true,
+    subtitlesEnabled: Boolean = true,
+    danmakuOpacity: Float = 1f
+) {
+    val playerUrl = remember(video.id, pageNumber, quality) {
          val page = pageNumber.coerceAtLeast(1)
-         "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$page&p=$page&high_quality=1&danmaku=1&autoplay=1"
+         val qualityParam = if (quality > 0) "&quality=$quality" else ""
+         "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$page&p=$page$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=1"
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     var webViewRef by remember(video.id, pageNumber) { mutableStateOf<WebView?>(null) }
     var isFullscreen by remember(video.id, pageNumber) { mutableStateOf(false) }
     var chromeClient by remember(video.id, pageNumber) { mutableStateOf<OfficialPlayerChromeClient?>(null) }
     BackHandler(enabled = isFullscreen) { chromeClient?.hideCustomView() }
+    LaunchedEffect(webViewRef, playbackRate, danmakuEnabled, subtitlesEnabled, danmakuOpacity) {
+        webViewRef?.evaluateJavascript(
+            playerControlScript(playbackRate, danmakuEnabled, subtitlesEnabled, danmakuOpacity),
+            null
+        )
+    }
     DisposableEffect(lifecycleOwner, webViewRef, continueVideoInBackground) {
         val observer = LifecycleEventObserver { _, event ->
             val webView = webViewRef ?: return@LifecycleEventObserver
@@ -1346,13 +1539,28 @@ private fun OfficialVideoPlayer(video: VideoItem, cookie: String, pageNumber: In
                     webChromeClient = it
                 }
                 setOnTouchListener { touchedView, event ->
-                    if (event.action == android.view.MotionEvent.ACTION_UP) {
-                        (touchedView as? WebView)?.evaluateJavascript(
-                            "document.querySelector('video')?.play().catch(()=>{})",
-                            null
-                        )
+                    val playerView = touchedView as? WebView
+                    when (event.action) {
+                        android.view.MotionEvent.ACTION_UP,
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            if (playerView?.tag == LONG_PRESS_PLAYER_TAG) {
+                                playerView.tag = playerUrl
+                                playerView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.playbackRate=v.__biliTextBaseRate||1;}})()", null)
+                            }
+                            playerView?.evaluateJavascript(
+                                "document.querySelector('video')?.play().catch(()=>{})",
+                                null
+                            )
+                        }
                     }
                     false
+                }
+                isLongClickable = true
+                setOnLongClickListener { touchedView ->
+                    val playerView = touchedView as? WebView ?: return@setOnLongClickListener false
+                    playerView.tag = LONG_PRESS_PLAYER_TAG
+                    playerView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.playbackRate=2;v.play().catch(function(){});}})()", null)
+                    true
                 }
                 loadUrl(playerUrl)
             }
@@ -1458,6 +1666,28 @@ private class BiliPlayerWebViewClient : StableWebViewClient() {
                 }
                 document.addEventListener('touchend', playVideo, true);
                 document.addEventListener('click', playVideo, true);
+            })();""".trimIndent(),
+            null
+        )
+        view?.evaluateJavascript(
+            """(function(){
+                if (window.__biliTextGestureHook) return;
+                window.__biliTextGestureHook = true;
+                var lastTap = 0;
+                document.addEventListener('touchend', function(event){
+                    var now = Date.now();
+                    if (now - lastTap < 320) {
+                        var video = document.querySelector('video');
+                        var touch = event.changedTouches && event.changedTouches[0];
+                        if (video && touch) {
+                            var half = window.innerWidth / 2;
+                            video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + (touch.clientX < half ? -10 : 10)));
+                        }
+                        lastTap = 0;
+                    } else {
+                        lastTap = now;
+                    }
+                }, true);
             })();""".trimIndent(),
             null
         )
