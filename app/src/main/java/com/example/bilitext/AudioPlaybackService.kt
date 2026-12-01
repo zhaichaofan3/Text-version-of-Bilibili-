@@ -42,6 +42,8 @@ class AudioPlaybackService : MediaSessionService() {
     private var activeTracks: List<AudioTrack> = emptyList()
     private var rangeLoop: AudioRangeLoop? = null
     private var rangeMessage: PlayerMessage? = null
+    private var startingPlayback = false
+    private var handoffArmed = false
     private val rangeCheck = object : Runnable {
         override fun run() {
             enforceRange()
@@ -49,7 +51,7 @@ class AudioPlaybackService : MediaSessionService() {
         }
     }
     private val progressTask = object : Runnable {
-        override fun run() { persistQueue(); timerHandler.postDelayed(this, 5_000L) }
+        override fun run() { UsageStatsStore.get(this@AudioPlaybackService).tick(); persistQueue(); timerHandler.postDelayed(this, 5_000L) }
     }
 
     override fun onCreate() {
@@ -100,7 +102,11 @@ class AudioPlaybackService : MediaSessionService() {
                     if (rangeLoop?.mediaId != null && rangeLoop?.mediaId != mediaItem?.mediaId) clearRange()
                     enforceRange(); persistQueue()
                 }
-                override fun onIsPlayingChanged(isPlaying: Boolean) { monitorRange(); persistQueue() }
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) startingPlayback = false
+                    UsageStatsStore.get(this@AudioPlaybackService).setListening(isPlaying)
+                    monitorRange(); persistQueue()
+                }
                 override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                     enforceRange(); persistQueue()
                 }
@@ -112,7 +118,8 @@ class AudioPlaybackService : MediaSessionService() {
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (current.mediaItemCount == 0) { activeTracks = emptyList(); persistQueue() }
                 }
-                override fun onPlayerError(error: PlaybackException) = persistQueue()
+                override fun onPlayerError(error: PlaybackException) { startingPlayback = false; persistQueue() }
+                override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) = persistQueue()
             })
         }
         timerHandler.postDelayed(progressTask, 5_000L)
@@ -147,20 +154,28 @@ class AudioPlaybackService : MediaSessionService() {
             }
             ACTION_SET_RANGE -> setRange(intent)
             ACTION_CLEAR_RANGE -> clearRange()
-            ACTION_STOP -> player?.pause()
+            ACTION_STOP -> { startingPlayback = false; handoffArmed = false; player?.pause() }
         }
         val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { getString(R.string.app_name) }
         val author = intent?.getStringExtra(EXTRA_AUTHOR).orEmpty()
-        if (intent?.action == ACTION_PLAY) {
-            // Android 15 requires a foreground service notification immediately after startForegroundService().
-            startForegroundCompat(buildStartupNotification(title, author))
-        }
         // Let Media3 process media-session intents so its foreground notification is kept in sync.
         super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_ARM_HANDOFF) {
+            handoffArmed = true
+            startForegroundCompat(buildStartupNotification(title, "已准备自动转为后台音频"))
+        }
+        if (intent?.action == ACTION_DISARM_HANDOFF) {
+            handoffArmed = false
+            mediaSession?.let { onUpdateNotification(it, player?.playWhenReady == true) }
+        }
         if (intent?.action == ACTION_PLAY) {
+            // Media3 can demote an idle session while processing the intent. Promote after that,
+            // before play(): Android 15 only grants background audio focus to a foreground service.
+            startForegroundCompat(buildStartupNotification(title, author))
             val queue = AudioQueueStore.takeRequest(this, intent.getStringExtra(EXTRA_QUEUE_REQUEST).orEmpty())
             if (queue != null) {
                 setQueue(queue, true)
+                handoffArmed = false
             } else {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -171,6 +186,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     private fun setQueue(queue: SavedAudioQueue, play: Boolean) {
         val current = player ?: return
+        startingPlayback = play
         clearRange(restoreRepeat = false)
         activeTracks = queue.tracks
         val items = queue.tracks.map { track -> MediaItem.Builder().setMediaId(track.id)
@@ -189,9 +205,22 @@ class AudioPlaybackService : MediaSessionService() {
             scheduleRangeMessage()
             enforceRange()
         }
-        if (play) { current.prepare(); current.play() }
+        if (play) {
+            current.prepare()
+            // Preparing/replacing an idle queue can make Media3 remove its notification.
+            // Restore foreground status immediately before requesting audio focus.
+            val track = queue.tracks[queue.index]
+            startForegroundCompat(buildStartupNotification(track.videoTitle, track.author))
+            current.play()
+        }
+        startingPlayback = false
         publishRange()
         persistQueue()
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        if ((startingPlayback || handoffArmed) && !startInForegroundRequired) return
+        super.onUpdateNotification(session, startInForegroundRequired)
     }
 
     private fun persistQueue() {
@@ -302,6 +331,7 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        UsageStatsStore.get(this).setListening(false)
         persistQueue()
         timerHandler.removeCallbacks(progressTask)
         timerHandler.removeCallbacks(rangeCheck)
@@ -319,6 +349,8 @@ class AudioPlaybackService : MediaSessionService() {
         private const val PLAYBACK_CHANNEL_ID = "bili_text_playback"
         private const val NOTIFICATION_ID = 1001
         const val ACTION_PLAY = "com.example.bilitext.action.PLAY"
+        const val ACTION_ARM_HANDOFF = "com.example.bilitext.action.ARM_HANDOFF"
+        const val ACTION_DISARM_HANDOFF = "com.example.bilitext.action.DISARM_HANDOFF"
         const val ACTION_SET_TIMER = "com.example.bilitext.action.SET_TIMER"
         const val ACTION_SET_REPEAT = "com.example.bilitext.action.SET_REPEAT"
         const val ACTION_SET_RANGE = "com.example.bilitext.action.SET_RANGE"

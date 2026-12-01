@@ -64,7 +64,8 @@ internal fun DownloadChooser(video: VideoItem, page: Int, partTitle: String, onD
 }
 
 @Composable
-internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, onPlayAudio: (DownloadEntry) -> Unit) {
+internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, autoBackgroundAudio: Boolean,
+    onPlayAudio: (DownloadEntry, Long, Float) -> Boolean) {
     val context = LocalContext.current
     val store = remember { DownloadStore.get(context) }
     val entries by store.entries.collectAsState()
@@ -98,7 +99,8 @@ internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, onPl
     }
     val playingVideo = entries.firstOrNull { it.id == videoId }
     if (playingVideo != null && store.file(playingVideo) != null) {
-        CachedVideoScreen(playingVideo, onBack = { videoId = null })
+        CachedVideoScreen(playingVideo, onBack = { videoId = null }, autoBackgroundAudio = autoBackgroundAudio,
+            onBackgroundAudio = { position, rate -> onPlayAudio(playingVideo, position, rate).also { if (it) videoId = null } })
         return
     }
     BackHandler(onBack = onBack)
@@ -132,8 +134,8 @@ internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, onPl
                         Text(formatDownloadSize(entry.bytes), color = Dim, style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (entry.status == DownloadStatus.READY) {
-                                TextButton(enabled = store.file(entry) != null, onClick = { if (entry.kind == DownloadKind.VIDEO) { onBeforeVideo(); videoId = entry.id } else onPlayAudio(entry) }) { Text("播放") }
-                                if (entry.kind == DownloadKind.VIDEO) TextButton(onClick = { onPlayAudio(entry) }) { Text("听音频") }
+                                TextButton(enabled = store.file(entry) != null, onClick = { if (entry.kind == DownloadKind.VIDEO) { onBeforeVideo(); videoId = entry.id } else onPlayAudio(entry, 0L, 1f) }) { Text("播放") }
+                                if (entry.kind == DownloadKind.VIDEO) TextButton(onClick = { onPlayAudio(entry, 0L, 1f) }) { Text("听音频") }
                                 TextButton(enabled = !exporting && exportId == null && store.file(entry) != null, onClick = {
                                     exportId = entry.id
                                     runCatching { export.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -162,7 +164,8 @@ internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, onPl
 }
 
 @Composable
-private fun CachedVideoScreen(entry: DownloadEntry, onBack: () -> Unit) {
+private fun CachedVideoScreen(entry: DownloadEntry, onBack: () -> Unit, autoBackgroundAudio: Boolean,
+    onBackgroundAudio: (Long, Float) -> Boolean) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var error by remember { mutableStateOf("") }
@@ -173,11 +176,45 @@ private fun CachedVideoScreen(entry: DownloadEntry, onBack: () -> Unit) {
         }
     }
     BackHandler(onBack = onBack)
+    val activity = context.findActivity() as? MainActivity
+    val currentBackgroundAudio by rememberUpdatedState(onBackgroundAudio)
+    val currentAutoBackground by rememberUpdatedState(autoBackgroundAudio)
+    DisposableEffect(activity, lifecycle, autoBackgroundAudio) {
+        if (activity == null || !autoBackgroundAudio) return@DisposableEffect onDispose { }
+        var armed = false
+        fun arm() { if (!armed) armed = runCatching { armBackgroundAudio(activity) }.isSuccess }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) arm()
+            if (event == Lifecycle.Event.ON_STOP && armed) { runCatching { disarmBackgroundAudio(activity) }; armed = false }
+        }
+        lifecycle.addObserver(observer)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) arm()
+        onDispose { lifecycle.removeObserver(observer); if (armed) runCatching { disarmBackgroundAudio(activity) } }
+    }
+    DisposableEffect(activity, player) {
+        val callback: () -> Unit = {
+            if (currentAutoBackground && player.isPlaying) {
+                val position = player.currentPosition.coerceAtLeast(0L)
+                val rate = player.playbackParameters.speed
+                player.pause()
+                if (!currentBackgroundAudio(position, rate) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) player.play()
+            }
+        }
+        activity?.onVideoBackground = callback
+        onDispose { if (activity?.onVideoBackground === callback) activity.onVideoBackground = null }
+    }
     DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) player.pause() }
         val listener = object : Player.Listener { override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) { error = "本地视频播放失败" } }
         lifecycle.addObserver(observer); player.addListener(listener)
         onDispose { lifecycle.removeObserver(observer); player.removeListener(listener); player.release() }
+    }
+    TrackNativeVideoWatching(player, entry.bvid)
+    LaunchedEffect(entry.bvid) {
+        val cookie = context.getSharedPreferences("bili_text", android.content.Context.MODE_PRIVATE).getString("cookie", "").orEmpty()
+        try { UsageStatsStore.get(context).registerCategory(entry.bvid, BiliApi.category(entry.bvid, cookie)) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Offline playback uses previously recorded category metadata. */ }
     }
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
