@@ -14,6 +14,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -119,11 +121,20 @@ private fun AudioRangeDialog(controller: MediaController, existing: AudioRangeLo
     var startText by rememberSaveable { mutableStateOf(AudioRangePolicy.format(existing?.startMs ?: controller.currentPosition)) }
     var endText by rememberSaveable { mutableStateOf(AudioRangePolicy.format(existing?.endMs ?: minOf(controller.currentPosition + 30_000L, controller.duration.coerceAtLeast(0L)))) }
     var error by remember { mutableStateOf("") }
+    var duration by remember(controller) { mutableStateOf(controller.duration.coerceAtLeast(0L)) }
+    LaunchedEffect(controller) {
+        while (true) { duration = controller.duration.coerceAtLeast(0L); delay(500L) }
+    }
     AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
         title = { Text("区间循环", color = Ink) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("只循环当前分集的选定部分。支持 分:秒 或 时:分:秒，例如 50:33 – 60:44。", color = Muted)
+                Text("拖动两端选择循环区间，也可输入 分:秒 或 时:分:秒。", color = Muted)
+                AudioRangeHandles(AudioRangePolicy.parse(startText) ?: 0L,
+                    AudioRangePolicy.parse(endText) ?: duration, duration,
+                    onChange = { start, end ->
+                        startText = AudioRangePolicy.format(start); endText = AudioRangePolicy.format(end); error = ""
+                    })
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(value = startText, onValueChange = { startText = it.take(16); error = "" }, label = { Text("开始时间") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
@@ -131,7 +142,7 @@ private fun AudioRangeDialog(controller: MediaController, existing: AudioRangeLo
                 OutlinedTextField(value = endText, onValueChange = { endText = it.take(16); error = "" }, label = { Text("结束时间") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
                 TextButton(onClick = { endText = AudioRangePolicy.format(controller.currentPosition); error = "" }) { Text("当前位置设为终点") }
-                Text("当前分集时长：${AudioRangePolicy.format(controller.duration)}\n到终点后返回起点，切换分集会关闭区间循环。", color = Muted)
+                Text("当前分集时长：${AudioRangePolicy.format(duration)}\n到终点后返回起点，切换分集会关闭区间循环。", color = Muted)
                 if (error.isNotEmpty()) { Spacer(Modifier.height(8.dp)); Text(error, color = Warning) }
             }
         }, confirmButton = { TextButton(onClick = {
@@ -140,4 +151,55 @@ private fun AudioRangeDialog(controller: MediaController, existing: AudioRangeLo
             error = if (originalId.isEmpty() || originalId != currentMediaId) "分集已切换，请关闭后重新设置" else AudioRangePolicy.error(start, end, controller.duration).orEmpty()
             if (error.isEmpty() && start != null && end != null) onConfirm(originalId, start, end)
         }) { Text("启用区间循环") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AudioRangeHandles(startMs: Long, endMs: Long, durationMs: Long,
+    onChange: (Long, Long) -> Unit, onFinish: () -> Unit = {}) {
+    val durationSeconds = (durationMs / 1000L).coerceAtLeast(1).toFloat()
+    val selection = AudioRangePolicy.drag(startMs / 1000f, endMs / 1000f, durationMs, movingStart = false)
+    val startSeconds = selection.first / 1000f
+    val endSeconds = selection.second / 1000f
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("起点 ${AudioRangePolicy.format(selection.first)}", color = Signal, style = MaterialTheme.typography.labelMedium)
+            Text("终点 ${AudioRangePolicy.format(selection.second)}", color = Signal, style = MaterialTheme.typography.labelMedium)
+        }
+        RangeSlider(value = startSeconds..endSeconds,
+            onValueChange = { values ->
+                val selected = AudioRangePolicy.drag(values.start, values.endInclusive, durationMs,
+                    movingStart = values.start != startSeconds)
+                onChange(selected.first, selected.second)
+            }, onValueChangeFinished = onFinish, valueRange = 0f..durationSeconds,
+            enabled = durationMs >= AudioRangePolicy.MIN_LENGTH_MS,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "拖动循环起止点" },
+            colors = SliderDefaults.colors(thumbColor = Signal, activeTrackColor = Signal, inactiveTrackColor = Line))
+    }
+}
+
+@Composable
+internal fun AudioRangeQuickAdjust(controller: MediaController?, durationMs: Long) {
+    val context = LocalContext.current
+    val extras = rememberAudioSessionExtras(controller)
+    if (controller == null || !extras.getBoolean(AudioPlaybackService.EXTRA_RANGE_ENABLED)) return
+    val id = extras.getString(AudioPlaybackService.EXTRA_RANGE_MEDIA_ID).orEmpty()
+    val savedStart = extras.getLong(AudioPlaybackService.EXTRA_RANGE_START)
+    val savedEnd = extras.getLong(AudioPlaybackService.EXTRA_RANGE_END)
+    var start by remember(id, savedStart, savedEnd) { mutableStateOf(savedStart) }
+    var end by remember(id, savedStart, savedEnd) { mutableStateOf(savedEnd) }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        AudioRangeHandles(start, end, durationMs, onChange = { first, last -> start = first; end = last }, onFinish = {
+            if (id == controller.currentMediaItem?.mediaId && AudioRangePolicy.error(start, end, controller.duration) == null &&
+                (start != savedStart || end != savedEnd)) {
+                context.startService(Intent(context, AudioPlaybackService::class.java).apply {
+                    action = AudioPlaybackService.ACTION_SET_RANGE
+                    putExtra(AudioPlaybackService.EXTRA_RANGE_MEDIA_ID, id)
+                    putExtra(AudioPlaybackService.EXTRA_RANGE_START, start)
+                    putExtra(AudioPlaybackService.EXTRA_RANGE_END, end)
+                })
+            }
+        })
+        Text("拖动两端调整区间，松手生效", color = Muted, style = MaterialTheme.typography.labelMedium)
+    }
 }

@@ -1,11 +1,21 @@
 package com.example.bilitext
 
 import java.util.Locale
+import kotlin.math.roundToLong
 
 internal data class AudioRangeLoop(val mediaId: String, val startMs: Long, val endMs: Long, val previousRepeat: Int = 0)
 
 internal object AudioRangePolicy {
     const val MIN_LENGTH_MS = 1_000L
+
+    /** Slider values use whole seconds, keeping the moved handle at least one second from the other. */
+    fun drag(startSeconds: Float, endSeconds: Float, durationMs: Long, movingStart: Boolean): Pair<Long, Long> {
+        val lastSecond = (durationMs / 1000L).coerceAtLeast(1)
+        val start = startSeconds.roundToLong().coerceIn(0, lastSecond - 1)
+        val end = endSeconds.roundToLong().coerceIn(1, lastSecond)
+        return if (movingStart) start.coerceAtMost(end - 1) * 1000L to end * 1000L
+        else start * 1000L to end.coerceAtLeast(start + 1) * 1000L
+    }
 
     /** The first component of mm:ss may exceed 59, e.g. 60:44. */
     fun parse(text: String): Long? {

@@ -1730,6 +1730,7 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     }
                     Spacer(Modifier.height(22.dp))
                     AudioQueuePanel(controller)
+                    AudioRangeQuickAdjust(controller, duration)
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         AudioRepeatButton(controller)

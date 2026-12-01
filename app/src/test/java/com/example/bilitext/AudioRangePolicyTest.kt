@@ -45,4 +45,16 @@ class AudioRangePolicyTest {
         assertEquals("1:00:44", AudioRangePolicy.format(3_644_000L))
         listOf(0L, 1_000L, 3_033_000L, 3_644_000L, 90_000_000L).forEach { assertEquals(it, AudioRangePolicy.parse(AudioRangePolicy.format(it))) }
     }
+
+    @Test fun draggedHandlesKeepOneSecondGapAtBothEdges() {
+        assertEquals(8_000L to 9_000L, AudioRangePolicy.drag(9f, 9f, 100_000L, true))
+        assertEquals(10_000L to 11_000L, AudioRangePolicy.drag(10f, 10f, 100_000L, false))
+        assertEquals(0L to 1_000L, AudioRangePolicy.drag(-5f, 0f, 100_000L, true))
+        assertEquals(99_000L to 100_000L, AudioRangePolicy.drag(100f, 150f, 100_000L, false))
+    }
+
+    @Test fun sliderRoundsToSecondsAndStaysInsideFractionalDuration() {
+        assertEquals(3_033_000L to 3_644_000L, AudioRangePolicy.drag(3033.1f, 3643.9f, 4_000_000L, true))
+        assertEquals(105_000L to 107_000L, AudioRangePolicy.drag(105f, 108f, 107_072L, false))
+    }
 }
