@@ -1,0 +1,143 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
+package com.example.bilitext
+
+import android.content.Intent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun rememberAudioSessionExtras(controller: MediaController?): android.os.Bundle {
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    var extras by remember(controller) { mutableStateOf(android.os.Bundle()) }
+    LaunchedEffect(controller, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (controller != null) { extras = controller.sessionExtras; delay(250L) }
+        }
+    }
+    return extras
+}
+
+@Composable
+internal fun AudioRepeatButton(controller: MediaController?) {
+    val context = LocalContext.current
+    var repeat by remember(controller) { mutableStateOf(Player.REPEAT_MODE_OFF) }
+    val extra = rememberAudioSessionExtras(controller)
+    val range = if (extra.getBoolean(AudioPlaybackService.EXTRA_RANGE_ENABLED))
+        AudioRangeLoop(extra.getString(AudioPlaybackService.EXTRA_RANGE_MEDIA_ID).orEmpty(),
+            extra.getLong(AudioPlaybackService.EXTRA_RANGE_START), extra.getLong(AudioPlaybackService.EXTRA_RANGE_END)) else null
+    val serviceError = extra.getString(AudioPlaybackService.EXTRA_RANGE_ERROR).orEmpty()
+    var mediaId by remember(controller) { mutableStateOf<String?>(null) }
+    var showMenu by rememberSaveable { mutableStateOf(false) }
+    var showRange by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(controller) {
+        fun refresh() {
+            repeat = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+            mediaId = controller?.currentMediaItem?.mediaId
+        }
+        val listener = object : Player.Listener {
+            override fun onRepeatModeChanged(repeatMode: Int) = refresh()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refresh()
+        }
+        controller?.addListener(listener)
+        refresh()
+        onDispose { controller?.removeListener(listener) }
+    }
+
+    fun command(action: String, mode: Int? = null) {
+        context.startService(Intent(context, AudioPlaybackService::class.java).apply {
+            this.action = action
+            mode?.let { putExtra(AudioPlaybackService.EXTRA_REPEAT_MODE, it) }
+        })
+    }
+    val label = when {
+        range != null -> "区间循环"
+        repeat == Player.REPEAT_MODE_ONE -> "单曲循环"
+        repeat == Player.REPEAT_MODE_ALL -> "列表循环"
+        else -> "循环关闭"
+    }
+    Column {
+        TextButton(enabled = controller != null && mediaId != null, onClick = { showMenu = true }) {
+            Icon(if (repeat == Player.REPEAT_MODE_ONE && range == null) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                contentDescription = "循环模式", tint = if (repeat == Player.REPEAT_MODE_OFF && range == null) Muted else Signal)
+            Spacer(Modifier.width(6.dp)); Text(label, color = if (repeat == Player.REPEAT_MODE_OFF && range == null) Muted else Signal)
+        }
+    }
+    if (showMenu) AlertDialog(onDismissRequest = { showMenu = false }, containerColor = Panel,
+        title = { Text("循环模式", color = Ink) }, text = {
+            Column {
+                listOf("循环关闭" to Player.REPEAT_MODE_OFF, "单曲循环" to Player.REPEAT_MODE_ONE, "列表循环" to Player.REPEAT_MODE_ALL).forEach { (name, mode) ->
+                    TextButton(onClick = { command(AudioPlaybackService.ACTION_SET_REPEAT, mode); showMenu = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (range == null && repeat == mode) "$name · 已选" else name)
+                    }
+                }
+                TextButton(onClick = { showMenu = false; showRange = true }, modifier = Modifier.fillMaxWidth()) { Text("区间循环 · 设置起止时间") }
+                range?.let { loop ->
+                    Text("${AudioRangePolicy.format(loop.startMs)} – ${AudioRangePolicy.format(loop.endMs)}", color = Signal)
+                    TextButton(onClick = { command(AudioPlaybackService.ACTION_CLEAR_RANGE); showMenu = false }) { Text("关闭区间循环") }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showMenu = false }) { Text("取消") } })
+    if (showRange && controller != null) {
+        AudioRangeDialog(controller, range, mediaId, onDismiss = { showRange = false }) { id, start, end ->
+            context.startService(Intent(context, AudioPlaybackService::class.java).apply {
+                action = AudioPlaybackService.ACTION_SET_RANGE
+                putExtra(AudioPlaybackService.EXTRA_RANGE_MEDIA_ID, id)
+                putExtra(AudioPlaybackService.EXTRA_RANGE_START, start)
+                putExtra(AudioPlaybackService.EXTRA_RANGE_END, end)
+            })
+            showRange = false
+        }
+    }
+    if (serviceError.isNotEmpty()) AlertDialog(onDismissRequest = { command(AudioPlaybackService.ACTION_CLEAR_RANGE) }, containerColor = Panel,
+        title = { Text("区间设置未生效") }, text = { Text(serviceError) },
+        confirmButton = { TextButton(onClick = { command(AudioPlaybackService.ACTION_CLEAR_RANGE) }) { Text("知道了") } })
+}
+
+@Composable
+private fun AudioRangeDialog(controller: MediaController, existing: AudioRangeLoop?, currentMediaId: String?,
+    onDismiss: () -> Unit, onConfirm: (String, Long, Long) -> Unit) {
+    val originalId = rememberSaveable { currentMediaId.orEmpty() }
+    var startText by rememberSaveable { mutableStateOf(AudioRangePolicy.format(existing?.startMs ?: controller.currentPosition)) }
+    var endText by rememberSaveable { mutableStateOf(AudioRangePolicy.format(existing?.endMs ?: minOf(controller.currentPosition + 30_000L, controller.duration.coerceAtLeast(0L)))) }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
+        title = { Text("区间循环", color = Ink) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("只循环当前分集的选定部分。支持 分:秒 或 时:分:秒，例如 50:33 – 60:44。", color = Muted)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(value = startText, onValueChange = { startText = it.take(16); error = "" }, label = { Text("开始时间") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
+                TextButton(onClick = { startText = AudioRangePolicy.format(controller.currentPosition); error = "" }) { Text("当前位置设为起点") }
+                OutlinedTextField(value = endText, onValueChange = { endText = it.take(16); error = "" }, label = { Text("结束时间") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
+                TextButton(onClick = { endText = AudioRangePolicy.format(controller.currentPosition); error = "" }) { Text("当前位置设为终点") }
+                Text("当前分集时长：${AudioRangePolicy.format(controller.duration)}\n到终点后返回起点，切换分集会关闭区间循环。", color = Muted)
+                if (error.isNotEmpty()) { Spacer(Modifier.height(8.dp)); Text(error, color = Warning) }
+            }
+        }, confirmButton = { TextButton(onClick = {
+            val start = AudioRangePolicy.parse(startText)
+            val end = AudioRangePolicy.parse(endText)
+            error = if (originalId.isEmpty() || originalId != currentMediaId) "分集已切换，请关闭后重新设置" else AudioRangePolicy.error(start, end, controller.duration).orEmpty()
+            if (error.isEmpty() && start != null && end != null) onConfirm(originalId, start, end)
+        }) { Text("启用区间循环") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+}

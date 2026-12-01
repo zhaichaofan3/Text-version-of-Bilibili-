@@ -26,6 +26,7 @@ import androidx.media3.common.PlaybackException
 import android.net.Uri
 import kotlinx.coroutines.runBlocking
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -39,6 +40,14 @@ class AudioPlaybackService : MediaSessionService() {
     private val timerHandler = Handler(Looper.getMainLooper())
     private var timerTask: Runnable? = null
     private var activeTracks: List<AudioTrack> = emptyList()
+    private var rangeLoop: AudioRangeLoop? = null
+    private var rangeMessage: PlayerMessage? = null
+    private val rangeCheck = object : Runnable {
+        override fun run() {
+            enforceRange()
+            if (rangeLoop != null && player?.isPlaying == true) timerHandler.postDelayed(this, 100L)
+        }
+    }
     private val progressTask = object : Runnable {
         override fun run() { persistQueue(); timerHandler.postDelayed(this, 5_000L) }
     }
@@ -87,9 +96,19 @@ class AudioPlaybackService : MediaSessionService() {
             current.trackSelectionParameters = current.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
             AudioQueueStore.load(this)?.let { saved -> setQueue(saved, false) }
             current.addListener(object : Player.Listener {
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = persistQueue()
-                override fun onIsPlayingChanged(isPlaying: Boolean) = persistQueue()
-                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) = persistQueue()
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (rangeLoop?.mediaId != null && rangeLoop?.mediaId != mediaItem?.mediaId) clearRange()
+                    enforceRange(); persistQueue()
+                }
+                override fun onIsPlayingChanged(isPlaying: Boolean) { monitorRange(); persistQueue() }
+                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                    enforceRange(); persistQueue()
+                }
+                override fun onPlaybackStateChanged(playbackState: Int) { validateRangeDuration(); monitorRange() }
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    if (rangeLoop != null && repeatMode != Player.REPEAT_MODE_ONE) clearRange(restoreRepeat = false)
+                    persistQueue()
+                }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (current.mediaItemCount == 0) { activeTracks = emptyList(); persistQueue() }
                 }
@@ -112,16 +131,22 @@ class AudioPlaybackService : MediaSessionService() {
                         .setAvailablePlayerCommands(commands).build()
                 }
             }).build()
+        publishRange()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_SET_TIMER -> setTimer(intent.getIntExtra(EXTRA_MINUTES, 0))
-            ACTION_SET_REPEAT -> player?.repeatMode = when (intent.getIntExtra(EXTRA_REPEAT_MODE, 0)) {
-                1 -> androidx.media3.common.Player.REPEAT_MODE_ONE
-                2 -> androidx.media3.common.Player.REPEAT_MODE_ALL
-                else -> androidx.media3.common.Player.REPEAT_MODE_OFF
+            ACTION_SET_REPEAT -> {
+                clearRange(restoreRepeat = false)
+                player?.repeatMode = when (intent.getIntExtra(EXTRA_REPEAT_MODE, 0)) {
+                    1 -> Player.REPEAT_MODE_ONE
+                    2 -> Player.REPEAT_MODE_ALL
+                    else -> Player.REPEAT_MODE_OFF
+                }
             }
+            ACTION_SET_RANGE -> setRange(intent)
+            ACTION_CLEAR_RANGE -> clearRange()
             ACTION_STOP -> player?.pause()
         }
         val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { getString(R.string.app_name) }
@@ -146,6 +171,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     private fun setQueue(queue: SavedAudioQueue, play: Boolean) {
         val current = player ?: return
+        clearRange(restoreRepeat = false)
         activeTracks = queue.tracks
         val items = queue.tracks.map { track -> MediaItem.Builder().setMediaId(track.id)
             .setUri(track.address).setMimeType(MimeTypes.AUDIO_MP4)
@@ -157,14 +183,89 @@ class AudioPlaybackService : MediaSessionService() {
         current.setMediaItems(items, queue.index, queue.position)
         current.setPlaybackSpeed(queue.rate)
         current.repeatMode = queue.repeat
+        queue.range?.takeIf { it.mediaId == current.currentMediaItem?.mediaId }?.let { loop ->
+            rangeLoop = loop
+            current.repeatMode = Player.REPEAT_MODE_ONE
+            scheduleRangeMessage()
+            enforceRange()
+        }
         if (play) { current.prepare(); current.play() }
+        publishRange()
         persistQueue()
     }
 
     private fun persistQueue() {
         val current = player ?: return
         AudioQueueStore.save(this, SavedAudioQueue(activeTracks, current.currentMediaItemIndex.coerceAtLeast(0),
-            if (current.playbackState == Player.STATE_ENDED) 0L else current.currentPosition.coerceAtLeast(0), current.playbackParameters.speed, current.repeatMode))
+            if (current.playbackState == Player.STATE_ENDED) 0L else current.currentPosition.coerceAtLeast(0), current.playbackParameters.speed, current.repeatMode, rangeLoop))
+    }
+
+    private fun setRange(intent: Intent) {
+        val current = player ?: return
+        val mediaId = intent.getStringExtra(EXTRA_RANGE_MEDIA_ID)
+        if (mediaId == null || mediaId != current.currentMediaItem?.mediaId) {
+            publishRange("分集已切换，请重新设置区间"); return
+        }
+        val start = intent.getLongExtra(EXTRA_RANGE_START, -1)
+        val end = intent.getLongExtra(EXTRA_RANGE_END, -1)
+        val error = AudioRangePolicy.error(start, end, current.duration)
+        if (error != null) { publishRange(error); return }
+        val previous = rangeLoop?.previousRepeat ?: current.repeatMode
+        rangeLoop = AudioRangeLoop(mediaId, start, end, previous)
+        current.repeatMode = Player.REPEAT_MODE_ONE
+        scheduleRangeMessage()
+        current.seekTo(start)
+        if (current.playbackState == Player.STATE_ENDED) current.prepare()
+        monitorRange(); publishRange(); persistQueue()
+    }
+
+    private fun scheduleRangeMessage() {
+        rangeMessage?.cancel(); rangeMessage = null
+        val current = player ?: return
+        val loop = rangeLoop ?: return
+        rangeMessage = current.createMessage { _, _ ->
+            if (rangeLoop == loop && current.playWhenReady && current.currentMediaItem?.mediaId == loop.mediaId) current.seekTo(loop.startMs)
+        }.setLooper(Looper.getMainLooper()).setPosition(current.currentMediaItemIndex, loop.endMs)
+            .setDeleteAfterDelivery(false).send()
+    }
+
+    private fun monitorRange() {
+        timerHandler.removeCallbacks(rangeCheck)
+        if (rangeLoop != null && player?.isPlaying == true) timerHandler.post(rangeCheck)
+    }
+
+    private fun enforceRange() {
+        val current = player ?: return
+        AudioRangePolicy.target(rangeLoop, current.currentMediaItem?.mediaId, current.currentPosition)?.let { current.seekTo(it) }
+    }
+
+    private fun validateRangeDuration() {
+        val current = player ?: return
+        val loop = rangeLoop ?: return
+        if (current.duration > 0 && AudioRangePolicy.error(loop.startMs, loop.endMs, current.duration) != null) {
+            clearRange()
+            publishRange("音频时长已变化，区间循环已关闭")
+        }
+    }
+
+    private fun clearRange(restoreRepeat: Boolean = true) {
+        val old = rangeLoop
+        rangeLoop = null
+        rangeMessage?.cancel(); rangeMessage = null
+        timerHandler.removeCallbacks(rangeCheck)
+        if (restoreRepeat && old != null) player?.repeatMode = old.previousRepeat
+        publishRange(); persistQueue()
+    }
+
+    private fun publishRange(error: String = "") {
+        val session = mediaSession ?: return
+        session.setSessionExtras(Bundle(session.sessionExtras).apply {
+            putBoolean(EXTRA_RANGE_ENABLED, rangeLoop != null)
+            putString(EXTRA_RANGE_MEDIA_ID, rangeLoop?.mediaId.orEmpty())
+            putLong(EXTRA_RANGE_START, rangeLoop?.startMs ?: 0L)
+            putLong(EXTRA_RANGE_END, rangeLoop?.endMs ?: 0L)
+            putString(EXTRA_RANGE_ERROR, error)
+        })
     }
 
     private fun sessionActivity() = PendingIntent.getActivity(
@@ -203,6 +304,8 @@ class AudioPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         persistQueue()
         timerHandler.removeCallbacks(progressTask)
+        timerHandler.removeCallbacks(rangeCheck)
+        rangeMessage?.cancel(); rangeMessage = null
         timerTask?.let(timerHandler::removeCallbacks)
         timerTask = null
         mediaSession?.release()
@@ -218,6 +321,8 @@ class AudioPlaybackService : MediaSessionService() {
         const val ACTION_PLAY = "com.example.bilitext.action.PLAY"
         const val ACTION_SET_TIMER = "com.example.bilitext.action.SET_TIMER"
         const val ACTION_SET_REPEAT = "com.example.bilitext.action.SET_REPEAT"
+        const val ACTION_SET_RANGE = "com.example.bilitext.action.SET_RANGE"
+        const val ACTION_CLEAR_RANGE = "com.example.bilitext.action.CLEAR_RANGE"
         const val ACTION_STOP = "com.example.bilitext.action.STOP"
         const val EXTRA_TITLE = "audio_title"
         const val EXTRA_AUTHOR = "audio_author"
@@ -229,18 +334,23 @@ class AudioPlaybackService : MediaSessionService() {
         const val EXTRA_QUEUE_REQUEST = "queue_request"
         const val EXTRA_VIDEO_TITLE = "video_title"
         const val EXTRA_PART_TITLE = "part_title"
+        const val EXTRA_RANGE_ENABLED = "range_enabled"
+        const val EXTRA_RANGE_MEDIA_ID = "range_media_id"
+        const val EXTRA_RANGE_START = "range_start"
+        const val EXTRA_RANGE_END = "range_end"
+        const val EXTRA_RANGE_ERROR = "range_error"
     }
 
     private fun setTimer(minutes: Int) {
         timerTask?.let(timerHandler::removeCallbacks)
         timerTask = null
         val deadline = if (minutes in 1..180) SystemClock.elapsedRealtime() + minutes * 60_000L else 0L
-        mediaSession?.setSessionExtras(Bundle().apply { putLong(EXTRA_TIMER_DEADLINE, deadline) })
+        mediaSession?.let { it.setSessionExtras(Bundle(it.sessionExtras).apply { putLong(EXTRA_TIMER_DEADLINE, deadline) }) }
         if (deadline == 0L) return
         timerTask = Runnable {
             player?.pause()
             timerTask = null
-            mediaSession?.setSessionExtras(Bundle().apply { putLong(EXTRA_TIMER_DEADLINE, 0L) })
+            mediaSession?.let { it.setSessionExtras(Bundle(it.sessionExtras).apply { putLong(EXTRA_TIMER_DEADLINE, 0L) }) }
         }.also { timerHandler.postDelayed(it, minutes * 60_000L) }
     }
 }

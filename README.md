@@ -12,6 +12,7 @@
 - 点击 UP 主查看其视频，支持接口搜索和分页
 - 个人资料、收藏夹选择与分页、稍后再看；详情页可选择收藏夹并保存收藏
 - Media3 后台听视频，支持通知栏、锁屏、播放控制、单曲循环、列表循环和定时关闭
+- 音频循环菜单支持区间循环，可输入 `50:33–60:44` 等起止时间，或用当前位置设置起点／终点，支持后台与离线播放
 - 后台音频默认按当前视频的分集顺序续播；播放列表显示当前、之前及接下来的分集，支持点选、上一集／下一集，并保存队列和进度
 - 详情页可下载当前分集的视频（含声音的 MP4）或仅下载音频（M4A）；个人页“下载缓存”支持离线播放、取消、失败重试和删除
 - 下载完成后可“另存为”到手机选择的目录；缓存音频和已缓存视频的音轨均可用于后台听视频
@@ -49,6 +50,12 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 缓存保存在应用内部，卸载应用会清除。需要长期保存或交给其他播放器时，请点击“另存为”，在系统文件选择器中指定位置，不需要申请所有文件访问权限。删除缓存不会删除已经另存的文件。
 
+## 音频区间循环
+
+在“听视频”页面点击循环按钮，选择“区间循环 · 设置起止时间”。输入开始、结束时间后启用，例如开始 `50:33`、结束 `60:44`；也支持 `1:00:44` 格式。两个时间均相对于当前分集，区间至少一秒，结束时间不能超过该分集时长。
+
+启用时跳至起点，保留原有播放／暂停状态；到终点后返回起点，页面离开和后台播放时也有效。进度拖到区间外会返回起点。区间和播放队列一起保存，应用重启后可以继续使用。切换其他分集会关闭区间循环，恢复原先的循环模式；也可从循环菜单关闭区间或选择其他循环模式。
+
 ## 本地模拟器
 
 ```text
@@ -65,6 +72,8 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/AudioPlaybackService.kt`：Media3 后台音频服务
 - `app/src/main/java/com/example/bilitext/AudioQueue.kt`：分集队列、内部音频地址和播放状态保存
 - `app/src/main/java/com/example/bilitext/AudioQueueUi.kt`：播放列表及上一集／下一集
+- `app/src/main/java/com/example/bilitext/AudioRangeLoop.kt`：区间时间解析、校验和跳转规则
+- `app/src/main/java/com/example/bilitext/AudioRepeatUi.kt`：循环模式选择及区间设置
 - `app/src/main/java/com/example/bilitext/DownloadStore.kt`：缓存索引和持久下载任务
 - `app/src/main/java/com/example/bilitext/MediaDownloadWorker.kt`：后台下载、断点校验、MP4/M4A 保存
 - `app/src/main/java/com/example/bilitext/DownloadScreens.kt`：下载管理、本地视频播放和文件另存

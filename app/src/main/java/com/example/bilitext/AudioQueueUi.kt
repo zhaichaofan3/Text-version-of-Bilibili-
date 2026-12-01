@@ -39,6 +39,8 @@ internal fun AudioQueuePanel(controller: MediaController?) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val downloadStore = remember { DownloadStore.get(context) }
     val downloads by downloadStore.entries.collectAsState()
+    val sessionExtras = rememberAudioSessionExtras(controller)
+    val loopingRange = sessionExtras.getBoolean(AudioPlaybackService.EXTRA_RANGE_ENABLED)
     DisposableEffect(controller) {
         fun refresh() {
             items = if (controller == null) emptyList() else (0 until controller.mediaItemCount).map { controller.getMediaItemAt(it) }
@@ -68,7 +70,9 @@ internal fun AudioQueuePanel(controller: MediaController?) {
         }
         val next = if (repeatMode == Player.REPEAT_MODE_ONE) items.getOrNull(index)
             else items.getOrNull(index + 1) ?: if (repeatMode == Player.REPEAT_MODE_ALL) items.firstOrNull() else null
-        Text(next?.let { "${if (repeatMode == Player.REPEAT_MODE_ONE) "单曲循环" else "接下来"}：${it.mediaMetadata.title}" } ?: "已到播放列表末尾",
+        val preview = if (loopingRange) "区间循环：${AudioRangePolicy.format(sessionExtras.getLong(AudioPlaybackService.EXTRA_RANGE_START))} – ${AudioRangePolicy.format(sessionExtras.getLong(AudioPlaybackService.EXTRA_RANGE_END))}"
+            else next?.let { "${if (repeatMode == Player.REPEAT_MODE_ONE) "单曲循环" else "接下来"}：${it.mediaMetadata.title}" } ?: "已到播放列表末尾"
+        Text(preview,
             color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     if (show) ModalBottomSheet(onDismissRequest = { show = false }, containerColor = Panel, contentColor = Ink) {

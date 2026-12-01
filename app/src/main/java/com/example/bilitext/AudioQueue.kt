@@ -29,7 +29,7 @@ internal object AudioAddress {
 }
 
 internal data class SavedAudioQueue(val tracks: List<AudioTrack>, val index: Int, val position: Long,
-    val rate: Float = 1f, val repeat: Int = 0)
+    val rate: Float = 1f, val repeat: Int = 0, val range: AudioRangeLoop? = null)
 
 internal object AudioQueuePlan {
     fun fromPages(video: VideoItem, pages: List<VideoPage>, selectedPage: Int): SavedAudioQueue {
@@ -47,6 +47,9 @@ internal object AudioQueuePlan {
 internal object AudioQueueStore {
     private fun encode(queue: SavedAudioQueue): JSONObject = JSONObject().apply {
         put("index", queue.index); put("position", queue.position); put("rate", queue.rate); put("repeat", queue.repeat)
+        queue.range?.let { loop -> put("range", JSONObject().apply {
+            put("mediaId", loop.mediaId); put("start", loop.startMs); put("end", loop.endMs); put("previousRepeat", loop.previousRepeat)
+        }) }
         put("tracks", JSONArray().apply { queue.tracks.forEach { t -> put(JSONObject().apply {
             put("bvid", t.bvid); put("title", t.videoTitle); put("author", t.author)
             put("page", t.page); put("part", t.partTitle)
@@ -61,8 +64,12 @@ internal object AudioQueueStore {
         } }
         require(tracks.all { AudioAddress.parse(it.address) != null })
         require(tracks.distinctBy { it.id }.size == tracks.size)
-        return SavedAudioQueue(tracks, json.optInt("index").coerceIn(0, (tracks.size - 1).coerceAtLeast(0)),
-            json.optLong("position").coerceAtLeast(0), json.optDouble("rate", 1.0).toFloat().coerceIn(0.5f, 2f), json.optInt("repeat").coerceIn(0, 2))
+        val index = json.optInt("index").coerceIn(0, (tracks.size - 1).coerceAtLeast(0))
+        val range = json.optJSONObject("range")?.let {
+            AudioRangeLoop(it.optString("mediaId"), it.optLong("start", -1), it.optLong("end", -1), it.optInt("previousRepeat").coerceIn(0, 2))
+        }?.takeIf { it.mediaId == tracks.getOrNull(index)?.id && it.startMs >= 0 && it.endMs > it.startMs && it.endMs - it.startMs >= AudioRangePolicy.MIN_LENGTH_MS }
+        return SavedAudioQueue(tracks, index, json.optLong("position").coerceAtLeast(0),
+            json.optDouble("rate", 1.0).toFloat().coerceIn(0.5f, 2f), json.optInt("repeat").coerceIn(0, 2), range)
     }
 
     fun load(context: Context): SavedAudioQueue? = runCatching {

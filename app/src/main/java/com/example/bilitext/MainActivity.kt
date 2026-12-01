@@ -1634,7 +1634,6 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
     var isPlaying by remember { mutableStateOf(true) }
     var position by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
-    var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
     var timerMinutes by remember { mutableStateOf(0) }
     var showTimerMenu by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf("") }
@@ -1649,7 +1648,6 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     isPlaying = player.isPlaying
                     position = player.currentPosition.coerceAtLeast(0L)
                     duration = player.duration.takeIf { it > 0L } ?: 0L
-                    repeatMode = player.repeatMode
                     hasMedia = player.currentMediaItem != null
                     val extra = player.mediaMetadata.extras
                     val page = extra?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: 1
@@ -1734,23 +1732,7 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     AudioQueuePanel(controller)
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton(onClick = {
-                            repeatMode = when (repeatMode) {
-                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
-                                Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
-                                else -> Player.REPEAT_MODE_OFF
-                            }
-                            controller?.repeatMode = repeatMode
-                            sendAudioCommand(context, AudioPlaybackService.ACTION_SET_REPEAT, repeatMode)
-                        }) {
-                            Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, contentDescription = "循环模式", tint = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Signal)
-                            Spacer(Modifier.width(6.dp))
-                            Text(when (repeatMode) {
-                                Player.REPEAT_MODE_ONE -> "单曲循环"
-                                Player.REPEAT_MODE_ALL -> "列表循环"
-                                else -> "循环关闭"
-                            }, color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Signal)
-                        }
+                        AudioRepeatButton(controller)
                         TextButton(onClick = { showTimerMenu = !showTimerMenu }) {
                             Icon(Icons.Default.Timer, contentDescription = "定时关闭", tint = if (timerMinutes > 0) Signal else Muted)
                             Spacer(Modifier.width(6.dp))
