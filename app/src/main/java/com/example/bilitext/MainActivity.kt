@@ -2286,7 +2286,7 @@ internal object BiliApi {
     }
 
     suspend fun watchLater(cookie: String): List<VideoItem> = withContext(Dispatchers.IO) {
-        val items = request("https://api.bilibili.com/x/v2/history/toview?ps=20", cookie)
+        val items = request("https://api.bilibili.com/x/v2/history/toview", cookie)
             .optJSONObject("data")?.optJSONArray("list") ?: return@withContext emptyList()
         buildList { for (i in 0 until items.length()) mediaToVideo(items.optJSONObject(i))?.let(::add) }
     }

@@ -39,7 +39,7 @@ internal fun HomeDisplaySettings(options: HomeDisplayOptions, onChanged: (HomeDi
             color = Muted, style = MaterialTheme.typography.bodyMedium)
         HomeDisplaySwitch("使用统计", "应用使用时长和听音频时长", options.usage) { onChanged(options.copy(usage = it)) }
         HomeDisplaySwitch("常看分类", "按实际观看时长排序的视频分类", options.categories) { onChanged(options.copy(categories = it)) }
-        HomeDisplaySwitch("稍后再看预览", "展示前三个视频和查看全部入口", options.watchLater) { onChanged(options.copy(watchLater = it)) }
+        HomeDisplaySwitch("稍后再看预览", "展示全部视频，可向下滚动查看", options.watchLater) { onChanged(options.copy(watchLater = it)) }
     }
 }
 

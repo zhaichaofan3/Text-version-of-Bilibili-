@@ -31,7 +31,7 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
         if (cookie.isBlank() || !options.watchLater) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             loading = true; error = ""
-            try { videos = BiliApi.watchLater(cookie).take(3) }
+            try { videos = BiliApi.watchLater(cookie) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = "稍后再看暂时无法加载" }
             finally { loading = false }
