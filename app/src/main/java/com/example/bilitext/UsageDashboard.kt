@@ -19,7 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 
 @Composable
-internal fun UsageDashboard(cookie: String, onOpenVideo: (VideoItem) -> Unit, onOpenWatchLater: () -> Unit, onLogin: () -> Unit) {
+internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenVideo: (VideoItem) -> Unit, onOpenWatchLater: () -> Unit, onLogin: () -> Unit) {
     val context = LocalContext.current
     val statistics by remember { UsageStatsStore.get(context) }.stats.collectAsState()
     var videos by remember(cookie) { mutableStateOf(emptyList<VideoItem>()) }
@@ -27,8 +27,8 @@ internal fun UsageDashboard(cookie: String, onOpenVideo: (VideoItem) -> Unit, on
     var error by remember(cookie) { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(cookie, refresh) {
-        if (cookie.isBlank()) return@LaunchedEffect
+    LaunchedEffect(cookie, refresh, options.watchLater, lifecycle) {
+        if (cookie.isBlank() || !options.watchLater) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             loading = true; error = ""
             try { videos = BiliApi.watchLater(cookie).take(3) }
@@ -39,12 +39,12 @@ internal fun UsageDashboard(cookie: String, onOpenVideo: (VideoItem) -> Unit, on
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
+        if (options.usage || options.categories) item(key = "overview") {
             Text("你的使用概览", color = Ink, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(5.dp))
             Text("本机累计 · 从本次更新开始记录", color = Dim, style = MaterialTheme.typography.labelMedium)
         }
-        item {
+        if (options.usage) item(key = "usage") {
             DashboardPanel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -60,7 +60,7 @@ internal fun UsageDashboard(cookie: String, onOpenVideo: (VideoItem) -> Unit, on
                 Text("使用时长按前台停留计算；听音频只统计实际播放，包含后台和离线播放。", color = Dim, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        item {
+        if (options.categories) item(key = "categories") {
             DashboardPanel {
                 Text("最常看的分类", color = Ink, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
@@ -78,35 +78,37 @@ internal fun UsageDashboard(cookie: String, onOpenVideo: (VideoItem) -> Unit, on
                 Text("按实际视频观看时长排序，暂停不计入。", color = Dim, style = MaterialTheme.typography.labelMedium)
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("稍后再看", color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (cookie.isNotBlank()) TextButton(onClick = onOpenWatchLater) { Text("查看全部") }
+        if (options.watchLater) {
+            item(key = "watch_later_title") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("稍后再看", color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    if (cookie.isNotBlank()) TextButton(onClick = onOpenWatchLater) { Text("查看全部") }
+                }
             }
-        }
-        when {
-            cookie.isBlank() -> item { DashboardPanel {
-                Text("登录后展示你的稍后再看视频。", color = Muted)
-                TextButton(onClick = onLogin) { Text("登录账号") }
-            } }
-            loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            error.isNotEmpty() -> item { DashboardPanel {
-                Text(error, color = Warning)
-                TextButton(onClick = { refresh++ }) { Text("重试") }
-            } }
-            videos.isEmpty() -> item { Text("暂时没有稍后再看视频", color = Muted) }
-            else -> itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
-                Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().clickable { onOpenVideo(video) }) {
-                    Row(Modifier.padding(14.dp)) {
-                        Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(video.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(6.dp))
-                            Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when {
+                cookie.isBlank() -> item { DashboardPanel {
+                    Text("登录后展示你的稍后再看视频。", color = Muted)
+                    TextButton(onClick = onLogin) { Text("登录账号") }
+                } }
+                loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                error.isNotEmpty() -> item { DashboardPanel {
+                    Text(error, color = Warning)
+                    TextButton(onClick = { refresh++ }) { Text("重试") }
+                } }
+                videos.isEmpty() -> item { Text("暂时没有稍后再看视频", color = Muted) }
+                else -> itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
+                    Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenVideo(video) }) {
+                        Row(Modifier.padding(14.dp)) {
+                            Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(video.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(6.dp))
+                                Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

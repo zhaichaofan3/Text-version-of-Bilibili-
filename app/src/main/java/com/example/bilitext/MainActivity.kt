@@ -336,6 +336,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     var audioJob by remember { mutableStateOf<Job?>(null) }
     var continueVideoInBackground by rememberSaveable { mutableStateOf(loadContinueVideoInBackground(context)) }
     var autoBackgroundAudio by rememberSaveable { mutableStateOf(context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getBoolean("auto_background_audio", false)) }
+    var homeDisplayOptions by remember { mutableStateOf(loadHomeDisplayOptions(context)) }
     val controller = rememberAudioController(cookie)
     var playingVideo by remember { mutableStateOf<VideoItem?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
@@ -596,6 +597,10 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 onLoadMore = { navigation.current.video?.let { loadAuthor(it, authorSubmittedQuery, authorPage + 1) } })
             Screen.SETTINGS -> SettingsScreen(
                 theme = theme, onThemeChanged = onThemeChanged,
+                homeDisplayOptions = homeDisplayOptions, onHomeDisplayOptionsChanged = {
+                    homeDisplayOptions = it
+                    saveHomeDisplayOptions(context, it)
+                },
                 autoBackgroundAudio = autoBackgroundAudio, onAutoBackgroundAudioChanged = {
                     autoBackgroundAudio = it
                     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit().putBoolean("auto_background_audio", it).apply()
@@ -639,7 +644,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 onSearch = ::search, onLoadMore = { search(submittedQuery, searchPage + 1) },
                 onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
                 videos = videos, searchText = searchText, onSearchTextChanged = { searchText = it; if (it.isBlank()) search("") },
-                submittedQuery = submittedQuery, dashboardCookie = cookie,
+                submittedQuery = submittedQuery, dashboardCookie = cookie, homeDisplayOptions = homeDisplayOptions,
                 isLoading = isLoading, isLoadingMore = searchLoadingMore,
                 hasMore = searchHasMore, errorText = errorText,
                 onLogin = { navigation = navigation.push(Screen.LOGIN_WEB) },
@@ -674,6 +679,7 @@ private fun AppScaffold(
     onSearchTextChanged: (String) -> Unit,
     submittedQuery: String,
     dashboardCookie: String,
+    homeDisplayOptions: HomeDisplayOptions,
     isLoading: Boolean,
     isLoadingMore: Boolean,
     hasMore: Boolean,
@@ -716,7 +722,7 @@ private fun AppScaffold(
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (selected) {
                 Screen.SEARCH -> SearchScreen(
-                    submittedQuery = submittedQuery, dashboardCookie = dashboardCookie,
+                    submittedQuery = submittedQuery, dashboardCookie = dashboardCookie, homeDisplayOptions = homeDisplayOptions,
                     onOpenWatchLater = { onOpenLibrary(Screen.WATCH_LATER) }, onLogin = onLogin,
                     text = searchText,
                     onTextChanged = onSearchTextChanged,
@@ -834,6 +840,7 @@ private fun VideoCard(index: Int, video: VideoItem, onClick: () -> Unit) {
 private fun SearchScreen(
     submittedQuery: String,
     dashboardCookie: String,
+    homeDisplayOptions: HomeDisplayOptions,
     onOpenWatchLater: () -> Unit,
     onLogin: () -> Unit,
     text: String,
@@ -878,7 +885,7 @@ private fun SearchScreen(
             }
         }
         if (submittedQuery.isBlank()) {
-            UsageDashboard(dashboardCookie, onOpenVideo, onOpenWatchLater, onLogin)
+            UsageDashboard(dashboardCookie, homeDisplayOptions, onOpenVideo, onOpenWatchLater, onLogin)
         } else if (isLoading) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -1127,6 +1134,8 @@ private fun ProfileScreen(
 private fun SettingsScreen(
     theme: AppTheme,
     onThemeChanged: (AppTheme) -> Unit,
+    homeDisplayOptions: HomeDisplayOptions,
+    onHomeDisplayOptionsChanged: (HomeDisplayOptions) -> Unit,
     continueVideoInBackground: Boolean,
     autoBackgroundAudio: Boolean,
     onAutoBackgroundAudioChanged: (Boolean) -> Unit,
@@ -1140,6 +1149,12 @@ private fun SettingsScreen(
         }
         Divider(color = Line)
         LazyColumn(Modifier.fillMaxSize().selectableGroup(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 22.dp)) {
+            item {
+                HomeDisplaySettings(homeDisplayOptions, onHomeDisplayOptionsChanged)
+                Spacer(Modifier.height(20.dp))
+                Divider(color = Line)
+                Spacer(Modifier.height(22.dp))
+            }
             item {
                 Text("颜色主题", color = Signal, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
