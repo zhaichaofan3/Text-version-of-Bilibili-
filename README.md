@@ -68,6 +68,8 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 首次启动需要允许通知权限，后台播放的通知栏和锁屏控制才会显示。登录使用哔哩哔哩官方网页，接口字段和登录流程由 B 站服务控制，官方接口调整后可能需要同步更新。
 
+登录页会自动检查网页会话，并向 B 站接口确认登录有效后返回个人页。页面内部完成登录时也能检测；网络异常时保留页面，提供“检查登录状态”和“重新打开”。连续跳转过多会暂停加载，手动重新打开后可继续；验证码或账号验证仍由官方页面完成。
+
 ## 目录
 
 - `app/src/main/java/com/example/bilitext/MainActivity.kt`：界面、播放器、登录和 B 站 API
@@ -81,6 +83,9 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/DownloadScreens.kt`：下载管理、本地视频播放和文件另存
 - `app/src/main/java/com/example/bilitext/AppNavigation.kt`：可恢复的页面栈和视频信息
 - `app/src/main/java/com/example/bilitext/AppTheme.kt`：主题配色与本地主题偏好
+- `app/src/main/java/com/example/bilitext/LoginWebScreen.kt`：保留页面状态的登录界面、加载及异常恢复
+- `app/src/main/java/com/example/bilitext/LoginPolicy.kt`：登录导航、会话识别、验证限流及跳转保护
+- `app/src/main/java/com/example/bilitext/LoginSessionValidator.kt`：登录会话有效性校验
 - `app/src/main/java/com/example/bilitext/PlayerScripts.kt`：播放器设置与手势
 - `app/src/main/java/com/example/bilitext/PlaybackPolicy.kt`：媒体地址校验
 - `app/src/main/java/com/example/bilitext/WbiSigner.kt`：WBI 接口签名

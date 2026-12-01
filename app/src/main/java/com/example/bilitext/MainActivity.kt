@@ -2017,59 +2017,6 @@ private fun LoginDialog(onDismiss: () -> Unit, onOpenWebLogin: () -> Unit) {
     )
 }
 
-@Composable
-private fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
-    var loginError by remember { mutableStateOf("") }
-    var reload by remember { mutableStateOf(0) }
-    var completed by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Canvas)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "关闭", tint = Ink) }
-            Column(Modifier.weight(1f)) {
-                Text("官方登录", color = Ink, style = MaterialTheme.typography.titleMedium)
-                Text("哔哩哔哩账号", color = Muted, style = MaterialTheme.typography.labelMedium)
-            }
-            Icon(Icons.Default.Lock, contentDescription = "安全连接", tint = Signal, modifier = Modifier.padding(end = 12.dp).size(18.dp))
-        }
-        Divider(color = Line)
-        if (loginError.isNotBlank()) RetryMessage(loginError) { loginError = ""; reload++ }
-        else key(reload) { AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                SafeWebView(context).apply {
-                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.userAgentString = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
-                    webViewClient = object : StableWebViewClient({ loginError = it }) {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            if ((view as? SafeWebView)?.released != false || url == "about:blank" || completed) return
-                            val cookies = CookieManager.getInstance().getCookie("https://bilibili.com").orEmpty()
-                            if (cookies.split(';').any { it.trim().startsWith("SESSDATA=") && it.substringAfter('=').isNotBlank() }) {
-                                completed = true
-                                onLoggedIn(cookies)
-                            }
-                        }
-                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
-                            if (request?.isForMainFrame == true) loginError = "登录页面加载失败，请重试"
-                        }
-                    }
-                    loadUrl("https://passport.bilibili.com/h5-app/passport/login")
-                }
-            },
-            update = { },
-            onRelease = { webView ->
-                webView.release()
-            }
-        ) }
-    }
-}
 
 private open class StableWebViewClient(private val onFailure: (String) -> Unit = {}) : WebViewClient() {
     protected fun fail(message: String) = onFailure(message)
