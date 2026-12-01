@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.example.bilitext
 
 import android.Manifest
@@ -10,6 +12,8 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.os.Build
+import android.os.SystemClock
+import android.widget.Toast
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -27,6 +31,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +41,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -81,22 +88,31 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -108,12 +124,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -127,30 +146,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 
-private val Ink = Color(0xFFF2EEE5)
-private val Muted = Color(0xFF9A9A98)
-private val Dim = Color(0xFF676966)
-private val Canvas = Color(0xFF0D0F11)
-private val Panel = Color(0xFF15181B)
-private val PanelRaised = Color(0xFF1B1F23)
-private val Line = Color(0xFF2B3034)
-private val Signal = Color(0xFFF4D35E)
-private val SignalSoft = Color(0xFF352F1B)
 private const val BROWSER_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
-
-private enum class Screen { HOME, SEARCH, PROFILE, DETAIL, AUDIO_PLAYER, AUTHOR_VIDEOS, SETTINGS, LOGIN_WEB, FAVORITES, WATCH_LATER }
-
-private data class VideoItem(
-    val id: String,
-    val title: String,
-    val author: String,
-    val description: String,
-    val duration: String,
-    val views: String,
-    val date: String,
-    val tag: String,
-    val url: String = "https://www.bilibili.com/video/$id"
-)
 
 private data class UserProfile(
     val mid: Long,
@@ -170,13 +166,19 @@ private data class VideoComment(
 private data class VideoPage(
     val page: Int,
     val title: String,
-    val duration: String
+    val duration: String,
+    val cid: Long
 )
+
+private data class FavoriteFolder(val id: Long, val title: String, val selected: Boolean = false)
+private data class FavoriteSelection(val aid: Long, val folders: List<FavoriteFolder>)
+private data class VideoResults(val items: List<VideoItem>, val hasMore: Boolean)
 
 private data class AuthorVideos(
     val mid: Long,
     val name: String,
-    val videos: List<VideoItem>
+    val videos: List<VideoItem>,
+    val hasMore: Boolean = false
 )
 
 private data class PlaybackSource(
@@ -207,308 +209,403 @@ private val demoVideos = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = AndroidColor.rgb(13, 15, 17)
-        window.navigationBarColor = AndroidColor.rgb(13, 15, 17)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
-        setContent { BiliTextTheme { BiliTextApp() } }
+        setContent {
+            var theme by remember { mutableStateOf(loadAppTheme(this)) }
+            BiliTextTheme(theme) {
+                BiliTextApp(theme) {
+                    theme = it
+                    saveAppTheme(this, it)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun BiliTextTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Signal,
-            onPrimary = Color(0xFF17140A),
-            background = Canvas,
-            surface = Panel,
-            onSurface = Ink,
-            onBackground = Ink,
-            outline = Line
-        ),
-        typography = androidx.compose.material3.Typography(
-            headlineLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 30.sp),
-            headlineSmall = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 21.sp),
-            titleLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 18.sp),
-            titleMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
-            bodyLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 15.sp, lineHeight = 23.sp),
-            bodyMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp, lineHeight = 20.sp),
-            labelMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-        ),
-        content = content
-    )
+private fun BiliTextTheme(theme: AppTheme, content: @Composable () -> Unit) {
+    val colors = theme.colors
+    val activity = LocalContext.current.findActivity()
+    SideEffect {
+        activity?.window?.let { window ->
+            window.statusBarColor = colors.canvas.toArgb()
+            window.navigationBarColor = colors.canvas.toArgb()
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !theme.dark
+                isAppearanceLightNavigationBars = !theme.dark
+            }
+        }
+    }
+    val scheme = if (theme.dark) darkColorScheme() else lightColorScheme()
+    CompositionLocalProvider(LocalAppColors provides colors) {
+        MaterialTheme(
+            colorScheme = scheme.copy(
+                primary = colors.signal, onPrimary = colors.onSignal,
+                primaryContainer = colors.soft, onPrimaryContainer = colors.ink,
+                secondary = colors.signal, onSecondary = colors.onSignal,
+                secondaryContainer = colors.soft, onSecondaryContainer = colors.ink,
+                tertiary = colors.signal, onTertiary = colors.onSignal,
+                background = colors.canvas, onBackground = colors.ink,
+                surface = colors.panel, onSurface = colors.ink,
+                surfaceVariant = colors.raised, onSurfaceVariant = colors.muted,
+                surfaceTint = colors.signal, outline = colors.line, outlineVariant = colors.line,
+                error = colors.warning, onError = colors.canvas
+            ),
+            typography = androidx.compose.material3.Typography(
+                headlineLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 30.sp),
+                headlineSmall = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 21.sp),
+                titleLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 18.sp),
+                titleMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+                bodyLarge = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 15.sp, lineHeight = 23.sp),
+                bodyMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp, lineHeight = 20.sp),
+                labelMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            ),
+            content = content
+        )
+    }
 }
 
 @Composable
-private fun BiliTextApp() {
+private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var screenName by rememberSaveable { mutableStateOf(Screen.SEARCH.name) }
-    var previousScreenName by rememberSaveable { mutableStateOf(Screen.SEARCH.name) }
-    var selectedId by rememberSaveable { mutableStateOf("") }
-    var selectedVideo by remember { mutableStateOf<VideoItem?>(null) }
-    var isLoggedIn by rememberSaveable { mutableStateOf(loadSession(context).isNotBlank()) }
+    val stateHolder = rememberSaveableStateHolder()
+    var navigation by rememberSaveable { mutableStateOf(AppNavigation()) }
+    val screen = navigation.current.screen
     var cookie by remember { mutableStateOf(loadSession(context)) }
+    val isLoggedIn = cookie.isNotBlank()
     var showLoginDialog by remember { mutableStateOf(false) }
     var videos by remember { mutableStateOf(demoVideos) }
     var searchText by rememberSaveable { mutableStateOf("") }
+    var submittedQuery by rememberSaveable { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
-    var searchRequestId by remember { mutableStateOf(0) }
-    var searchPage by rememberSaveable { mutableStateOf(1) }
+    var searchPage by remember { mutableStateOf(1) }
     var searchLoadingMore by remember { mutableStateOf(false) }
     var searchHasMore by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     var profile by remember { mutableStateOf<UserProfile?>(null) }
+    var profileError by remember { mutableStateOf("") }
+    var profileJob by remember { mutableStateOf<Job?>(null) }
     var libraryVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var libraryLoading by remember { mutableStateOf(false) }
     var libraryError by remember { mutableStateOf("") }
+    var libraryTarget by remember { mutableStateOf<Screen?>(null) }
+    var libraryPage by remember { mutableStateOf(1) }
+    var libraryHasMore by remember { mutableStateOf(false) }
+    var libraryFolders by remember { mutableStateOf(emptyList<FavoriteFolder>()) }
+    var libraryFolderId by remember { mutableStateOf(0L) }
+    var libraryJob by remember { mutableStateOf<Job?>(null) }
     var authorVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
-    var authorMid by remember { mutableStateOf(0L) }
     var authorName by remember { mutableStateOf("") }
+    var authorQuery by rememberSaveable { mutableStateOf("") }
+    var authorSubmittedQuery by rememberSaveable { mutableStateOf("") }
+    var authorPage by remember { mutableStateOf(1) }
+    var authorHasMore by remember { mutableStateOf(false) }
     var authorLoading by remember { mutableStateOf(false) }
     var authorError by remember { mutableStateOf("") }
+    var authorLoadedId by remember { mutableStateOf("") }
+    var authorJob by remember { mutableStateOf<Job?>(null) }
     var isAudioLoading by remember { mutableStateOf(false) }
     var audioStatus by remember { mutableStateOf("") }
-    var audioVideo by remember { mutableStateOf<VideoItem?>(null) }
-    var audioPreviousScreen by rememberSaveable { mutableStateOf(Screen.DETAIL.name) }
+    var lastAudioPage by rememberSaveable { mutableStateOf(1) }
+    var lastAudioPosition by rememberSaveable { mutableStateOf(0L) }
+    var lastAudioRate by rememberSaveable { mutableStateOf(1f) }
+    var audioJob by remember { mutableStateOf<Job?>(null) }
     var continueVideoInBackground by rememberSaveable { mutableStateOf(loadContinueVideoInBackground(context)) }
-
-    fun openVideo(video: VideoItem) {
-        previousScreenName = screenName
-        selectedId = video.id
-        selectedVideo = video
-        screenName = Screen.DETAIL.name
-    }
-
-    fun search(query: String, page: Int = 1) {
-        val cleanQuery = query.trim()
-        if (cleanQuery.isEmpty()) return
-        searchText = cleanQuery
-        screenName = Screen.SEARCH.name
-        if (page == 1) {
-            isLoading = true
-            searchPage = 1
-        } else {
-            searchLoadingMore = true
-        }
-        errorText = ""
-        val requestId = ++searchRequestId
-        scope.launch {
-            val result = runCatching { BiliApi.search(cleanQuery, cookie, page) }.rethrowCancellation()
-            if (requestId != searchRequestId) return@launch
-            result.onSuccess {
-                val localResults = demoVideos.filter { item -> item.title.contains(cleanQuery, true) || item.description.contains(cleanQuery, true) }
-                if (page == 1) {
-                    videos = if (it.isEmpty()) localResults else it
-                    searchPage = 1
-                } else {
-                    val existingIds = videos.asSequence().map { item -> item.id }.toSet()
-                    videos = videos + it.filterNot { item -> item.id in existingIds }
-                    searchPage = page
+    val controller = rememberAudioController(cookie)
+    var playingVideo by remember { mutableStateOf<VideoItem?>(null) }
+    var audioPlaying by remember { mutableStateOf(false) }
+    var audioResume by rememberSaveable { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(controller, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                playingVideo = controller?.currentMediaItem?.let { item ->
+                    val metadata = item.mediaMetadata
+                    val bvid = metadata.extras?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty()
+                    if (bvid.isBlank()) null else VideoItem(bvid,
+                        metadata.title?.toString().orEmpty(), metadata.artist?.toString().orEmpty(),
+                        "", formatMillis(controller?.duration ?: 0L), "", "", "视频")
                 }
-                searchHasMore = it.size >= 20
-                if (videos.isEmpty()) errorText = "没有找到相关内容"
-            }.onFailure {
-                if (page == 1) {
-                    videos = demoVideos.filter { item -> item.title.contains(cleanQuery, true) || item.description.contains(cleanQuery, true) }
-                    errorText = if (videos.isEmpty()) "暂时无法连接，换个关键词试试" else "网络暂不可用，已显示本地示例"
-                } else {
-                    errorText = "下一页加载失败，请重试"
+                audioPlaying = controller?.isPlaying == true
+                if (controller?.currentMediaItem != null) {
+                    lastAudioPage = controller.mediaMetadata.extras?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: 1
+                    lastAudioPosition = controller.currentPosition.coerceAtLeast(0L)
+                    lastAudioRate = controller.playbackParameters.speed
+                    if (navigation.current.screen == Screen.AUDIO_PLAYER && playingVideo != null && navigation.current.video?.id != playingVideo?.id) {
+                        navigation = navigation.copy(entries = navigation.entries.dropLast(1) + navigation.current.copy(video = playingVideo))
+                    }
+                }
+                delay(500L)
+            }
+        }
+    }
+    fun back() {
+        val target = navigation.back()
+        if (screen == Screen.AUDIO_PLAYER && target.current.screen == Screen.DETAIL) {
+            val metadata = controller?.mediaMetadata
+            if (metadata?.extras?.getString(AudioPlaybackService.EXTRA_BVID) == target.current.video?.id) {
+                audioResume = HashMap(audioResume).apply {
+                    put(target.current.key, (metadata?.extras?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: 1) to
+                        (controller?.currentPosition ?: 0L).coerceAtLeast(0L))
                 }
             }
+        }
+        if (navigation.entries.size > 1) stateHolder.removeState(navigation.current.key)
+        navigation = target
+    }
+    fun navigateRoot(target: Screen) {
+        navigation.entries.filter { it.screen != Screen.SEARCH && it.screen != Screen.PROFILE }
+            .forEach { stateHolder.removeState(it.key) }
+        navigation = navigation.root(target)
+    }
+    fun refreshProfile() {
+        profileJob?.cancel()
+        val requestCookie = cookie
+        profileError = ""
+        profileJob = scope.launch {
+            runCatching { BiliApi.profile(requestCookie) }.rethrowCancellation()
+                .onSuccess { if (cookie == requestCookie) profile = it }
+                .onFailure { if (cookie == requestCookie) profileError = it.message ?: "资料加载失败" }
+        }
+    }
+    fun search(query: String, page: Int = 1, navigate: Boolean = true) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty() || (page > 1 && (searchLoadingMore || isLoading))) return
+        searchJob?.cancel()
+        val requestCookie = cookie
+        submittedQuery = cleanQuery
+        searchText = cleanQuery
+        if (navigate) navigateRoot(Screen.SEARCH)
+        isLoading = page == 1
+        searchLoadingMore = page > 1
+        if (page == 1) searchHasMore = false
+        errorText = ""
+        searchJob = scope.launch {
+            runCatching { BiliApi.search(cleanQuery, requestCookie, page) }.rethrowCancellation()
+                .onSuccess {
+                    videos = if (page == 1) it else (videos + it).distinctBy { item -> item.id }
+                    searchPage = page
+                    searchHasMore = it.size >= 20
+                    if (videos.isEmpty()) errorText = "没有找到相关内容"
+                }.onFailure {
+                    if (page == 1) videos = emptyList()
+                    errorText = it.message ?: "加载失败，请重试"
+                }
             isLoading = false
             searchLoadingMore = false
         }
     }
-
-    fun openLibrary(target: Screen) {
-        screenName = target.name
+    fun loadLibrary(target: Screen, page: Int = 1, folderId: Long = libraryFolderId) {
+        libraryJob?.cancel()
+        val requestCookie = cookie
+        libraryTarget = target
         libraryLoading = true
         libraryError = ""
-        scope.launch {
-            val result = runCatching {
-                when (target) {
-                    Screen.FAVORITES -> {
-                        val currentProfile = profile ?: BiliApi.profile(cookie).also { profile = it }
-                        BiliApi.favoriteVideos(cookie, currentProfile.mid)
+        if (page == 1) libraryVideos = emptyList()
+        libraryJob = scope.launch {
+            runCatching {
+                if (target == Screen.FAVORITES) {
+                    if (libraryFolders.isEmpty()) {
+                        val user = profile ?: BiliApi.profile(requestCookie)
+                        libraryFolders = BiliApi.favoriteFolders(requestCookie, user.mid)
                     }
-                    Screen.WATCH_LATER -> BiliApi.watchLater(cookie)
-                    else -> emptyList()
-                }
-            }.rethrowCancellation()
-            result.onSuccess { items ->
-                libraryVideos = items
-                if (items.isEmpty()) libraryError = "这里暂时没有内容"
-            }.onFailure { libraryError = it.message ?: "暂时无法加载内容" }
+                    val selected = folderId.takeIf { id -> libraryFolders.any { it.id == id } }
+                        ?: libraryFolders.firstOrNull()?.id ?: 0L
+                    libraryFolderId = selected
+                    if (selected == 0L) VideoResults(emptyList(), false)
+                    else BiliApi.favoriteVideos(requestCookie, selected, page)
+                } else VideoResults(BiliApi.watchLater(requestCookie), false)
+            }.rethrowCancellation().onSuccess {
+                libraryVideos = if (page == 1) it.items else (libraryVideos + it.items).distinctBy { item -> item.id }
+                libraryHasMore = it.hasMore
+                libraryPage = page
+                if (libraryVideos.isEmpty()) libraryError = "这里暂时没有内容"
+            }.onFailure { libraryError = it.message ?: "加载失败，请重试" }
             libraryLoading = false
         }
     }
-
-    fun openAuthor(video: VideoItem) {
-        previousScreenName = screenName
-        screenName = Screen.AUTHOR_VIDEOS.name
+    fun openLibrary(target: Screen) {
+        navigation = navigation.push(target)
+        loadLibrary(target)
+    }
+    fun loadAuthor(video: VideoItem, query: String = "", page: Int = 1) {
+        if (page > 1 && authorLoading) return
+        val cleanQuery = query.trim()
+        authorJob?.cancel()
+        val requestCookie = cookie
         authorName = video.author
+        authorQuery = cleanQuery
+        authorSubmittedQuery = cleanQuery
         authorLoading = true
         authorError = ""
-        scope.launch {
-            runCatching { BiliApi.authorVideos(video.id, cookie) }
-                .onSuccess { result ->
-                    authorMid = result.mid
-                    authorName = result.name.ifBlank { video.author }
-                    authorVideos = result.videos
-                    if (result.videos.isEmpty()) authorError = "这个 UP 主暂时没有可显示的视频"
-                }
-                .onFailure { authorError = it.message ?: "UP 主视频暂时无法加载" }
+        if (page == 1) authorVideos = emptyList()
+        authorJob = scope.launch {
+            runCatching { BiliApi.authorVideos(video.id, requestCookie, page, cleanQuery) }.rethrowCancellation()
+                .onSuccess {
+                    authorName = it.name.ifBlank { video.author }
+                    authorVideos = if (page == 1) it.videos else (authorVideos + it.videos).distinctBy { item -> item.id }
+                    authorPage = page
+                    authorHasMore = it.hasMore
+                    authorLoadedId = video.id
+                    if (authorVideos.isEmpty()) authorError = "没有找到视频"
+                }.onFailure { authorError = it.message ?: "加载失败，请重试" }
             authorLoading = false
         }
     }
-
-    LaunchedEffect(isLoggedIn, cookie) {
-        if (isLoggedIn && cookie.isNotBlank() && profile == null) {
-            profile = runCatching { BiliApi.profile(cookie) }.rethrowCancellation().getOrNull()
-        }
-    }
-
-    BackHandler(enabled = screenName != Screen.SEARCH.name && screenName != Screen.PROFILE.name) {
-        screenName = when (runCatching { Screen.valueOf(screenName) }.getOrDefault(Screen.SEARCH)) {
-            Screen.DETAIL -> previousScreenName
-            Screen.AUDIO_PLAYER -> audioPreviousScreen
-            Screen.AUTHOR_VIDEOS -> previousScreenName
-            Screen.SETTINGS -> Screen.PROFILE.name
-            Screen.LOGIN_WEB, Screen.FAVORITES, Screen.WATCH_LATER -> Screen.PROFILE.name
-            else -> Screen.SEARCH.name
-        }
-    }
-
-    fun completeLogin(newCookie: String) {
-        cookie = newCookie
-        isLoggedIn = true
-        saveSession(context, newCookie)
-        screenName = Screen.PROFILE.name
-        scope.launch {
-            profile = runCatching { BiliApi.profile(newCookie) }.rethrowCancellation().getOrNull()
-        }
-    }
-
-    fun logout() {
-        cookie = ""
-        isLoggedIn = false
+    LaunchedEffect(cookie) {
         profile = null
-        saveSession(context, "")
-        screenName = Screen.PROFILE.name
+        if (cookie.isNotBlank()) refreshProfile()
+        if (submittedQuery.isNotBlank() && videos == demoVideos) search(submittedQuery, navigate = false)
     }
-
-    fun playInBackground(video: VideoItem) {
+    LaunchedEffect(navigation.current.key) {
+        when (screen) {
+            Screen.AUTHOR_VIDEOS -> navigation.current.video?.let {
+                if (authorLoadedId != it.id) loadAuthor(it, if (authorLoadedId.isBlank()) authorSubmittedQuery else "")
+            }
+            Screen.FAVORITES, Screen.WATCH_LATER ->
+                if (libraryTarget != screen || (!libraryLoading && libraryVideos.isEmpty())) loadLibrary(screen)
+            else -> Unit
+        }
+    }
+    LaunchedEffect(screen, controller) {
+        if (screen == Screen.DETAIL) controller?.pause()
+    }
+    BackHandler(enabled = navigation.entries.size > 1 || screen == Screen.PROFILE) { back() }
+    fun completeLogin(newCookie: String) {
+        profileJob?.cancel()
+        cookie = newCookie
+        saveSession(context, newCookie)
+        BiliApi.clearCache()
+        navigateRoot(Screen.PROFILE)
+    }
+    fun logout() {
+        searchJob?.cancel()
+        profileJob?.cancel()
+        libraryJob?.cancel()
+        authorJob?.cancel()
+        audioJob?.cancel()
+        controller?.pause()
+        controller?.clearMediaItems()
+        context.stopService(Intent(context, AudioPlaybackService::class.java))
+        cookie = ""
+        saveSession(context, "")
+        CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }
+        android.webkit.WebStorage.getInstance().deleteAllData()
+        BiliApi.clearCache()
+        profile = null
+        libraryVideos = emptyList()
+        libraryFolders = emptyList()
+        libraryFolderId = 0L
+        libraryTarget = null
+        authorVideos = emptyList()
+        authorLoadedId = ""
+        authorSubmittedQuery = ""
+        authorQuery = ""
+        playingVideo = null
+        isAudioLoading = false
+        isLoading = false
+        searchLoadingMore = false
+        navigateRoot(Screen.PROFILE)
+    }
+    fun playInBackground(video: VideoItem, page: Int, positionMs: Long, rate: Float) {
+        if (isAudioLoading) return
         isAudioLoading = true
         audioStatus = ""
-        scope.launch {
-            val result = runCatching { BiliApi.audioUrl(video.id, cookie) }.rethrowCancellation()
-            result.onSuccess { audioUrl ->
-                startBackgroundPlayback(context, video, audioUrl)
-                audioVideo = video
-                audioPreviousScreen = screenName
-                screenName = Screen.AUDIO_PLAYER.name
-                audioStatus = "后台播放已启动，可在通知栏或锁屏控制"
-            }.onFailure {
-                audioStatus = "音频地址获取失败，请先登录或打开原视频播放"
-            }
+        val origin = navigation.current.key
+        val requestCookie = cookie
+        audioJob = scope.launch {
+            runCatching { BiliApi.audioUrl(video.id, requestCookie, page) }.rethrowCancellation()
+                .onSuccess { url ->
+                    if (navigation.current.key == origin && cookie == requestCookie) {
+                        runCatching { startBackgroundPlayback(context, video, url, page, positionMs, rate) }
+                            .onSuccess {
+                                lastAudioPage = page
+                                lastAudioPosition = positionMs
+                                lastAudioRate = rate
+                                if (screen != Screen.AUDIO_PLAYER) navigation = navigation.push(Screen.AUDIO_PLAYER, video)
+                            }
+                            .onFailure { audioStatus = "后台播放启动失败，请重试" }
+                    }
+                }.onFailure { audioStatus = it.message ?: "音频地址获取失败，请重试" }
             isAudioLoading = false
         }
     }
-
-    val screen = runCatching { Screen.valueOf(screenName) }.getOrDefault(Screen.SEARCH).let {
-        if (it == Screen.HOME) Screen.SEARCH else it
-    }
-    when (screen) {
-        Screen.LOGIN_WEB -> LoginWebScreen(
-            onClose = { screenName = Screen.PROFILE.name },
-            onLoggedIn = ::completeLogin
-        )
-        Screen.FAVORITES, Screen.WATCH_LATER -> LibraryScreen(
-            title = if (screen == Screen.FAVORITES) "收藏的视频" else "稍后再看",
-            videos = libraryVideos,
-            isLoading = libraryLoading,
-            errorText = libraryError,
-            onBack = { screenName = Screen.PROFILE.name },
-            onOpenVideo = ::openVideo
-        )
-        Screen.AUTHOR_VIDEOS -> AuthorVideosScreen(
-            title = if (authorName.isBlank()) "UP 主视频" else authorName,
-            videos = authorVideos,
-            isLoading = authorLoading,
-            errorText = authorError,
-            onBack = { screenName = previousScreenName },
-            onOpenVideo = ::openVideo
-        )
-        Screen.SETTINGS -> SettingsScreen(
-            continueVideoInBackground = continueVideoInBackground,
-            onBack = { screenName = Screen.PROFILE.name },
-            onContinueVideoInBackgroundChanged = {
-                continueVideoInBackground = it
-                saveContinueVideoInBackground(context, it)
+    stateHolder.SaveableStateProvider(navigation.current.key) {
+        when (screen) {
+            Screen.LOGIN_WEB -> LoginWebScreen(onClose = ::back, onLoggedIn = ::completeLogin)
+            Screen.FAVORITES, Screen.WATCH_LATER -> LibraryScreen(
+                title = if (screen == Screen.FAVORITES) "收藏的视频" else "稍后再看",
+                videos = libraryVideos, isLoading = libraryLoading, errorText = libraryError,
+                onBack = ::back, onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
+                folders = if (screen == Screen.FAVORITES) libraryFolders else emptyList(),
+                selectedFolderId = libraryFolderId,
+                onSelectFolder = { loadLibrary(screen, folderId = it) },
+                hasMore = libraryHasMore, onLoadMore = { loadLibrary(screen, libraryPage + 1) },
+                onRetry = { loadLibrary(screen) })
+            Screen.AUTHOR_VIDEOS -> AuthorVideosScreen(
+                title = authorName.ifBlank { "UP 主视频" }, videos = authorVideos,
+                isLoading = authorLoading, errorText = authorError, onBack = ::back,
+                onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
+                query = authorQuery, onQueryChanged = { authorQuery = it },
+                onSearch = { navigation.current.video?.let { loadAuthor(it, authorQuery) } },
+                hasMore = authorHasMore,
+                onLoadMore = { navigation.current.video?.let { loadAuthor(it, authorSubmittedQuery, authorPage + 1) } })
+            Screen.SETTINGS -> SettingsScreen(
+                theme = theme, onThemeChanged = onThemeChanged,
+                continueVideoInBackground = continueVideoInBackground, onBack = ::back,
+                onContinueVideoInBackgroundChanged = {
+                    continueVideoInBackground = it
+                    saveContinueVideoInBackground(context, it)
+                })
+            Screen.DETAIL -> navigation.current.video?.let { video ->
+                DetailScreen(video = video, cookie = cookie, onBack = ::back,
+                    audioResume = audioResume[navigation.current.key],
+                    onPlayInBackground = { page, position, rate -> playInBackground(video, page, position, rate) },
+                    onOpenAuthor = { navigation = navigation.push(Screen.AUTHOR_VIDEOS, video) },
+                    continueVideoInBackground = continueVideoInBackground,
+                    isAudioLoading = isAudioLoading, audioStatus = audioStatus)
             }
-        )
-        Screen.DETAIL -> {
-            val video = selectedVideo ?: videos.firstOrNull { it.id == selectedId } ?: demoVideos.first()
-            DetailScreen(
-                video = video,
-                cookie = cookie,
-                onBack = { screenName = previousScreenName },
-                onPlayInBackground = { playInBackground(video) },
-                onOpenAuthor = { openAuthor(video) },
-                continueVideoInBackground = continueVideoInBackground,
-                isAudioLoading = isAudioLoading,
-                audioStatus = audioStatus
-            )
+            Screen.AUDIO_PLAYER -> {
+                val video = playingVideo ?: navigation.current.video
+                if (video != null) AudioPlayerScreen(video, controller, ::back,
+                    isPreparing = isAudioLoading, preparationError = audioStatus,
+                    onRetry = { playInBackground(video, lastAudioPage, lastAudioPosition, lastAudioRate) })
+                else Column(Modifier.padding(20.dp)) {
+                    Text("当前没有播放内容", color = Muted)
+                    TextButton(onClick = ::back) { Text("返回") }
+                }
+            }
+            else -> AppScaffold(
+                selected = screen, isLoggedIn = isLoggedIn,
+                onNavigate = ::navigateRoot,
+                onSearch = ::search, onLoadMore = { search(submittedQuery, searchPage + 1) },
+                onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
+                videos = videos, searchText = searchText, onSearchTextChanged = { searchText = it },
+                isLoading = isLoading, isLoadingMore = searchLoadingMore,
+                hasMore = searchHasMore, errorText = errorText,
+                onLogin = { navigation = navigation.push(Screen.LOGIN_WEB) },
+                onShowLoginDialog = { showLoginDialog = true },
+                profile = profile, profileError = profileError, onRefreshProfile = ::refreshProfile,
+                onLogout = ::logout, onOpenLibrary = ::openLibrary,
+                onOpenSettings = { navigation = navigation.push(Screen.SETTINGS) },
+                playingVideo = playingVideo, audioPlaying = audioPlaying,
+                onOpenAudio = { navigation = navigation.push(Screen.AUDIO_PLAYER, playingVideo) },
+                onToggleAudio = { controller?.let { if (it.isPlaying) it.pause() else it.play() } })
         }
-        Screen.AUDIO_PLAYER -> {
-            val video = audioVideo
-            if (video != null) {
-                AudioPlayerScreen(
-                    video = video,
-                    onBack = { screenName = audioPreviousScreen }
-                )
-            } else {
-                screenName = Screen.SEARCH.name
-            }
-        }
-        else -> AppScaffold(
-            selected = screen,
-            isLoggedIn = isLoggedIn,
-            onNavigate = { target -> screenName = target.name },
-            onSearch = ::search,
-            onLoadMore = { search(searchText, searchPage + 1) },
-            onOpenVideo = ::openVideo,
-            videos = videos,
-            searchText = searchText,
-            onSearchTextChanged = { searchText = it },
-            isLoading = isLoading,
-            isLoadingMore = searchLoadingMore,
-            hasMore = searchHasMore,
-            errorText = errorText,
-            onLogin = { screenName = Screen.LOGIN_WEB.name },
-            onShowLoginDialog = { showLoginDialog = true },
-            profile = profile,
-            onRefreshProfile = {
-                scope.launch { profile = runCatching { BiliApi.profile(cookie) }.rethrowCancellation().getOrNull() }
-            },
-            onLogout = ::logout,
-            onOpenLibrary = ::openLibrary,
-            onOpenSettings = { screenName = Screen.SETTINGS.name }
-        )
     }
-
-    if (showLoginDialog) {
-        LoginDialog(
-            onDismiss = { showLoginDialog = false },
-            onOpenWebLogin = {
-                showLoginDialog = false
-                screenName = Screen.LOGIN_WEB.name
-            }
-        )
-    }
+    if (showLoginDialog) LoginDialog(
+        onDismiss = { showLoginDialog = false },
+        onOpenWebLogin = {
+            showLoginDialog = false
+            navigation = navigation.push(Screen.LOGIN_WEB)
+        })
 }
 
 @Composable
@@ -529,15 +626,35 @@ private fun AppScaffold(
     onLogin: () -> Unit,
     onShowLoginDialog: () -> Unit,
     profile: UserProfile?,
+    profileError: String,
     onRefreshProfile: () -> Unit,
     onLogout: () -> Unit,
     onOpenLibrary: (Screen) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    playingVideo: VideoItem?,
+    audioPlaying: Boolean,
+    onOpenAudio: () -> Unit,
+    onToggleAudio: () -> Unit
 ) {
     Scaffold(
         containerColor = Canvas,
         bottomBar = {
-            BottomNav(selected = selected, onNavigate = onNavigate)
+            Column {
+                playingVideo?.let { video ->
+                    Divider(color = Line)
+                    Row(Modifier.fillMaxWidth().background(Panel).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable(onClick = onOpenAudio).padding(vertical = 10.dp)) {
+                            Text(video.title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
+                        IconButton(onClick = onToggleAudio) {
+                            Icon(if (audioPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (audioPlaying) "暂停音频" else "播放音频", tint = Signal)
+                        }
+                    }
+                }
+                BottomNav(selected = selected, onNavigate = onNavigate)
+            }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
@@ -557,6 +674,7 @@ private fun AppScaffold(
                 Screen.PROFILE -> ProfileScreen(
                     isLoggedIn = isLoggedIn,
                     profile = profile,
+                    profileError = profileError,
                     onLogin = onLogin,
                     onShowLoginDialog = onShowLoginDialog,
                     onRefresh = onRefreshProfile,
@@ -567,6 +685,23 @@ private fun AppScaffold(
                 else -> Unit
             }
         }
+    }
+}
+
+@Composable
+private fun RetryMessage(message: String, onRetry: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(message, color = Warning, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        IconButton(onClick = onRetry) { Icon(Icons.Default.Refresh, contentDescription = "重试", tint = Signal) }
+    }
+}
+
+@Composable
+private fun LoadMoreButton(isLoading: Boolean, onLoadMore: () -> Unit) {
+    OutlinedButton(onClick = onLoadMore, enabled = !isLoading,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Signal, strokeWidth = 2.dp)
+        else Text("加载更多", color = Ink)
     }
 }
 
@@ -649,7 +784,7 @@ private fun LoginStrip(onLogin: () -> Unit) {
     Surface(
         color = SignalSoft,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color(0xFF6B5D27)),
+        border = BorderStroke(1.dp, Line),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onLogin)
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -657,7 +792,7 @@ private fun LoginStrip(onLogin: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("登录你的哔哩哔哩账号", color = Ink, style = MaterialTheme.typography.titleMedium)
-                Text("同步关注、收藏和个人信息", color = Color(0xFFC7B977), style = MaterialTheme.typography.bodyMedium)
+                Text("同步关注、收藏和个人信息", color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             Icon(Icons.Default.Login, contentDescription = "登录", tint = Signal, modifier = Modifier.size(18.dp))
         }
@@ -741,12 +876,13 @@ private fun SearchScreen(
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (text.isBlank()) "搜索结果" else "“$text” 的结果", style = MaterialTheme.typography.titleLarge, color = Ink)
+                Text(if (text.isBlank()) "搜索结果" else "“$text” 的结果", style = MaterialTheme.typography.titleLarge, color = Ink,
+                    modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(10.dp))
                 Text("${videos.size} 条", color = Signal, style = MaterialTheme.typography.labelMedium)
             }
             if (errorText.isNotBlank()) {
-                Text(errorText, color = Color(0xFFC9A96B), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp))
+                Text(errorText, color = Warning, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp))
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
@@ -784,7 +920,13 @@ private fun LibraryScreen(
     isLoading: Boolean,
     errorText: String,
     onBack: () -> Unit,
-    onOpenVideo: (VideoItem) -> Unit
+    onOpenVideo: (VideoItem) -> Unit,
+    folders: List<FavoriteFolder>,
+    selectedFolderId: Long,
+    onSelectFolder: (Long) -> Unit,
+    hasMore: Boolean,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -792,17 +934,25 @@ private fun LibraryScreen(
             Text(title, color = Ink, style = MaterialTheme.typography.titleMedium)
         }
         Divider(color = Line)
+        if (folders.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(folders, key = { it.id }) { folder ->
+                TextButton(onClick = { onSelectFolder(folder.id) }) {
+                    Text(folder.title, color = if (folder.id == selectedFolderId) Signal else Muted, maxLines = 1)
+                }
+            }
+        }
         when {
-            isLoading -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            isLoading && videos.isEmpty() -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("正在加载…", color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                if (errorText.isNotBlank()) item { Text(errorText, color = Color(0xFFC9A96B), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp)) }
+                if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
                     VideoCard(index = index + 1, video = video, onClick = { onOpenVideo(video) })
                 }
+                if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
             }
         }
@@ -816,15 +966,13 @@ private fun AuthorVideosScreen(
     isLoading: Boolean,
     errorText: String,
     onBack: () -> Unit,
-    onOpenVideo: (VideoItem) -> Unit
+    onOpenVideo: (VideoItem) -> Unit,
+    query: String,
+    onQueryChanged: (String) -> Unit,
+    onSearch: () -> Unit,
+    hasMore: Boolean,
+    onLoadMore: () -> Unit
 ) {
-    var query by rememberSaveable(title) { mutableStateOf("") }
-    val filteredVideos = remember(videos, query) {
-        val cleanQuery = query.trim()
-        if (cleanQuery.isBlank()) videos else videos.filter {
-            it.title.contains(cleanQuery, ignoreCase = true) || it.description.contains(cleanQuery, ignoreCase = true)
-        }
-    }
     val focusManager = LocalFocusManager.current
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -835,13 +983,13 @@ private fun AuthorVideosScreen(
         Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQueryChanged,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 placeholder = { Text("搜索该 UP 主的视频", color = Dim) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Muted) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); onSearch() }),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Signal,
                     unfocusedBorderColor = Line,
@@ -851,21 +999,25 @@ private fun AuthorVideosScreen(
                 ),
                 shape = RoundedCornerShape(8.dp)
             )
+            IconButton(onClick = { focusManager.clearFocus(); onSearch() }) {
+                Icon(Icons.Default.Search, contentDescription = "搜索 UP 主视频", tint = Signal)
+            }
         }
         when {
-            isLoading -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            isLoading && videos.isEmpty() -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("正在加载 UP 主视频…", color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                if (errorText.isNotBlank()) item { Text(errorText, color = Color(0xFFC9A96B), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp)) }
-                if (filteredVideos.isEmpty() && errorText.isBlank()) item {
+                if (errorText.isNotBlank()) item { RetryMessage(errorText, onSearch) }
+                if (videos.isEmpty() && errorText.isBlank()) item {
                     Text(if (query.isBlank()) "暂无视频" else "没有匹配的视频", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
                 }
-                itemsIndexed(filteredVideos, key = { _, item -> item.id }) { index, video ->
+                itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
                     VideoCard(index = index + 1, video = video, onClick = { onOpenVideo(video) })
                 }
+                if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
             }
         }
@@ -876,6 +1028,7 @@ private fun AuthorVideosScreen(
 private fun ProfileScreen(
     isLoggedIn: Boolean,
     profile: UserProfile?,
+    profileError: String,
     onLogin: () -> Unit,
     onShowLoginDialog: () -> Unit,
     onRefresh: () -> Unit,
@@ -883,6 +1036,7 @@ private fun ProfileScreen(
     onOpenLibrary: (Screen) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize()) {
         item { Header("个人", action = { IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, contentDescription = "刷新", tint = Muted) } }) }
         if (!isLoggedIn) {
@@ -894,7 +1048,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.height(14.dp))
                     Text("使用原账号网页登录，个人信息、关注和收藏会通过会话同步。", color = Muted, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(28.dp))
-                    Button(onClick = onLogin, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = Color(0xFF17140A)), shape = RoundedCornerShape(7.dp)) {
+                    Button(onClick = onLogin, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = OnSignal), shape = RoundedCornerShape(7.dp)) {
                         Icon(Icons.Default.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("使用哔哩哔哩账号登录")
@@ -907,38 +1061,43 @@ private fun ProfileScreen(
                     InfoLine("账号会话", "只保存在本机")
                     InfoLine("视频展示", "不加载封面图片")
                     InfoLine("播放方式", "点击后打开原视频")
+                    ProfileAction("设置", "颜色主题与播放设置", Icons.Default.Settings, onOpenSettings)
                 }
             }
         } else {
-            val data = profile ?: UserProfile(0L, "已登录用户", 6, 128, 2460, "—")
+            val data = profile ?: UserProfile(0L, "已登录用户", -1, -1, -1, "—")
             item {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(62.dp).background(Signal, RoundedCornerShape(31.dp)), contentAlignment = Alignment.Center) {
-                            Text(data.name.take(1), color = Color(0xFF17140A), style = MaterialTheme.typography.headlineSmall)
+                            Text(data.name.take(1), color = OnSignal, style = MaterialTheme.typography.headlineSmall)
                         }
                         Spacer(Modifier.width(14.dp))
-                        Column {
-                            Text(data.name, color = Ink, style = MaterialTheme.typography.headlineSmall)
-                            Text("Lv.${data.level} · 文字模式已开启", color = Signal, style = MaterialTheme.typography.bodyMedium)
+                        Column(Modifier.weight(1f)) {
+                            Text(data.name, color = Ink, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(if (data.level >= 0) "Lv.${data.level}" else "—", color = Signal, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     Spacer(Modifier.height(24.dp))
                     Surface(color = Panel, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            Stat("关注", data.following.toString())
-                            Stat("粉丝", formatCount(data.followers))
+                            Stat("关注", if (data.following >= 0) data.following.toString() else "—")
+                            Stat("粉丝", if (data.followers >= 0) formatCount(data.followers) else "—")
                             Stat("硬币", data.coins)
                         }
                     }
+                    if (profileError.isNotBlank()) RetryMessage(profileError, onRefresh)
                     Spacer(Modifier.height(22.dp))
                     Text("我的空间", color = Ink, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(10.dp))
                     ProfileAction("收藏的视频", "在这里继续阅读标题", Icons.Default.BookmarkBorder) { onOpenLibrary(Screen.FAVORITES) }
                     ProfileAction("稍后再看", "保留想看的内容", Icons.Default.PlayArrow) { onOpenLibrary(Screen.WATCH_LATER) }
-                    ProfileAction("播放设置", "普通视频离开应用后的播放行为", Icons.Default.Settings, onOpenSettings)
-                    ProfileAction("账号设置", "通过哔哩哔哩官方页面管理", Icons.Default.Launch)
+                    ProfileAction("设置", "颜色主题与播放设置", Icons.Default.Settings, onOpenSettings)
+                    ProfileAction("账号设置", "通过哔哩哔哩官方页面管理", Icons.Default.Launch) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://account.bilibili.com/account/home"))) }
+                            .onFailure { Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show() }
+                    }
                     Spacer(Modifier.height(12.dp))
                     TextButton(onClick = onLogout) {
                         Text("退出当前账号", color = Muted)
@@ -952,6 +1111,8 @@ private fun ProfileScreen(
 
 @Composable
 private fun SettingsScreen(
+    theme: AppTheme,
+    onThemeChanged: (AppTheme) -> Unit,
     continueVideoInBackground: Boolean,
     onBack: () -> Unit,
     onContinueVideoInBackgroundChanged: (Boolean) -> Unit
@@ -959,14 +1120,36 @@ private fun SettingsScreen(
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
-            Text("播放设置", color = Ink, style = MaterialTheme.typography.titleMedium)
+            Text("设置", color = Ink, style = MaterialTheme.typography.titleMedium)
         }
         Divider(color = Line)
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
-            Text("普通视频播放", color = Signal, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(12.dp))
-            Surface(color = Panel, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyColumn(Modifier.fillMaxSize().selectableGroup(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 22.dp)) {
+            item {
+                Text("颜色主题", color = Signal, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(12.dp))
+            }
+            items(AppTheme.entries) { option ->
+                Row(Modifier.fillMaxWidth().selectable(selected = theme == option,
+                    role = Role.RadioButton, onClick = { onThemeChanged(option) }).padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Surface(color = option.colors.canvas, shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, option.colors.line), modifier = Modifier.size(42.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Surface(color = option.colors.signal, shape = RoundedCornerShape(50), modifier = Modifier.size(20.dp)) {}
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(option.label, color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    RadioButton(selected = theme == option, onClick = null)
+                }
+            }
+            item {
+                Spacer(Modifier.height(20.dp))
+                Divider(color = Line)
+                Spacer(Modifier.height(22.dp))
+                Text("普通视频播放", color = Signal, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("离开应用后继续播放", color = Ink, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(5.dp))
@@ -1035,7 +1218,8 @@ private fun DetailScreen(
     video: VideoItem,
     cookie: String,
     onBack: () -> Unit,
-    onPlayInBackground: () -> Unit,
+    onPlayInBackground: (Int, Long, Float) -> Unit,
+    audioResume: Pair<Int, Long>?,
     onOpenAuthor: () -> Unit,
     continueVideoInBackground: Boolean,
     isAudioLoading: Boolean,
@@ -1053,8 +1237,23 @@ private fun DetailScreen(
     var subtitlesEnabled by rememberSaveable(video.id) { mutableStateOf(true) }
     var danmakuOpacity by rememberSaveable(video.id) { mutableStateOf(1f) }
     var showPlayerSettings by remember { mutableStateOf(false) }
-    LaunchedEffect(video.id, cookie) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var playerView by remember { mutableStateOf<WebView?>(null) }
+    var resumePosition by rememberSaveable(video.id) { mutableStateOf(0L) }
+    var autoplay by rememberSaveable(video.id) { mutableStateOf(true) }
+    var showFavorites by remember { mutableStateOf(false) }
+    var favoriteSelection by remember { mutableStateOf<FavoriteSelection?>(null) }
+    var selectedFolders by remember { mutableStateOf(emptySet<Long>()) }
+    var favoriteError by remember { mutableStateOf("") }
+    var favoriteSaving by remember { mutableStateOf(false) }
+    var commentsRefresh by remember { mutableStateOf(0) }
+    LaunchedEffect(audioResume) {
+        audioResume?.let { selectedPage = it.first; resumePosition = it.second; autoplay = true }
+    }
+    LaunchedEffect(video.id, cookie, commentsRefresh) {
         runCatching { BiliApi.pages(video.id, cookie) }
+            .rethrowCancellation()
             .onSuccess {
                 pages = it
                 if (selectedPage > it.size && it.isNotEmpty()) selectedPage = 1
@@ -1063,16 +1262,35 @@ private fun DetailScreen(
         commentsLoading = true
         commentsError = ""
         runCatching { BiliApi.comments(video.id, cookie) }
+            .rethrowCancellation()
             .onSuccess { comments = it }
             .onFailure { commentsError = it.message ?: "评论暂时无法加载" }
         commentsLoading = false
+        if (cookie.isNotBlank()) {
+            runCatching { BiliApi.isFavoured(video.id, cookie) }.rethrowCancellation()
+                .onSuccess { bookmarked = it }
+        }
+    }
+    LaunchedEffect(showFavorites, cookie) {
+        if (showFavorites) {
+            favoriteSelection = null
+            favoriteError = ""
+            runCatching { BiliApi.favoriteSelection(video.id, cookie) }.rethrowCancellation()
+                .onSuccess { selection ->
+                    favoriteSelection = selection
+                    selectedFolders = selection.folders.filter { it.selected }.map { it.id }.toSet()
+                }.onFailure { favoriteError = it.message ?: "收藏夹加载失败" }
+        }
     }
 
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
             Text("视频详情", color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { bookmarked = !bookmarked }) { Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = "收藏", tint = if (bookmarked) Signal else Muted) }
+            IconButton(onClick = {
+                if (cookie.isBlank()) Toast.makeText(context, "请先登录再收藏", Toast.LENGTH_SHORT).show()
+                else showFavorites = true
+            }) { Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = "收藏", tint = if (bookmarked) Signal else Muted) }
         }
         Divider(color = Line)
         LazyColumn(Modifier.fillMaxSize()) {
@@ -1083,7 +1301,7 @@ private fun DetailScreen(
                     Text(video.title, color = Ink, style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(video.author, color = Signal, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable(onClick = onOpenAuthor))
+                        Text(video.author, color = Signal, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).clickable(onClick = onOpenAuthor), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.width(12.dp))
                         Text(video.views + " 播放", color = Dim, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.width(12.dp))
@@ -1100,7 +1318,7 @@ private fun DetailScreen(
                                     color = if (active) SignalSoft else Panel,
                                     shape = RoundedCornerShape(7.dp),
                                     border = BorderStroke(1.dp, if (active) Signal else Line),
-                                    modifier = Modifier.clickable { selectedPage = page.page }
+                                    modifier = Modifier.width(230.dp).clickable { resumePosition = 0L; autoplay = true; selectedPage = page.page }
                                 ) {
                                     Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                                         Text("第${page.page}集", color = if (active) Signal else Ink, style = MaterialTheme.typography.labelMedium)
@@ -1120,7 +1338,10 @@ private fun DetailScreen(
                         playbackRate = playbackRate,
                         danmakuEnabled = danmakuEnabled,
                         subtitlesEnabled = subtitlesEnabled,
-                        danmakuOpacity = danmakuOpacity
+                        danmakuOpacity = danmakuOpacity,
+                        initialPositionMs = resumePosition,
+                        autoplay = autoplay,
+                        onPlayerReady = { playerView = it }
                     )
                     Spacer(Modifier.height(10.dp))
                     PlayerControlBar(
@@ -1143,10 +1364,13 @@ private fun DetailScreen(
                     }
                     Spacer(Modifier.height(26.dp))
                     Button(
-                        onClick = onPlayInBackground,
+                        onClick = { readPlayerPosition(playerView, resumePosition) { position ->
+                            resumePosition = position
+                            onPlayInBackground(selectedPage, position, playbackRate)
+                        } },
                         enabled = !isAudioLoading,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = Color(0xFF17140A)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = OnSignal),
                         shape = RoundedCornerShape(7.dp)
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1156,7 +1380,7 @@ private fun DetailScreen(
                     Spacer(Modifier.height(9.dp))
                     if (audioStatus.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
-                        Text(audioStatus, color = if (audioStatus.startsWith("后台")) Signal else Color(0xFFC9A96B), style = MaterialTheme.typography.bodyMedium)
+                        Text(audioStatus, color = if (audioStatus.startsWith("后台")) Signal else Warning, style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(32.dp))
                     Text("评论", color = Ink, style = MaterialTheme.typography.titleLarge)
@@ -1167,7 +1391,7 @@ private fun DetailScreen(
                             Spacer(Modifier.width(9.dp))
                             Text("正在加载评论…", color = Muted, style = MaterialTheme.typography.bodyMedium)
                         }
-                        commentsError.isNotBlank() -> Text(commentsError, color = Color(0xFFC9A96B), style = MaterialTheme.typography.bodyMedium)
+                        commentsError.isNotBlank() -> RetryMessage(commentsError) { commentsRefresh++ }
                         comments.isEmpty() -> Text("暂时没有评论", color = Muted, style = MaterialTheme.typography.bodyMedium)
                         else -> comments.forEach { comment -> Comment(comment) }
                     }
@@ -1184,12 +1408,62 @@ private fun DetailScreen(
             subtitlesEnabled = subtitlesEnabled,
             danmakuOpacity = danmakuOpacity,
             onPlaybackRateChanged = { playbackRate = it },
-            onQualityChanged = { quality = it },
+            onQualityChanged = { newQuality ->
+                if (newQuality != quality) readPlayerSnapshot(playerView, resumePosition) { position, wasPlaying ->
+                    resumePosition = position
+                    autoplay = wasPlaying
+                    quality = newQuality
+                }
+            },
             onDanmakuChanged = { danmakuEnabled = it },
             onSubtitlesChanged = { subtitlesEnabled = it },
             onDanmakuOpacityChanged = { danmakuOpacity = it },
             onDismiss = { showPlayerSettings = false }
         )
+    }
+    if (showFavorites) AlertDialog(
+        onDismissRequest = { if (!favoriteSaving) showFavorites = false },
+        title = { Text("收藏到") },
+        text = {
+            Column {
+                if (favoriteError.isNotBlank()) Text(favoriteError, color = Signal)
+                val selection = favoriteSelection
+                if (selection == null && favoriteError.isBlank()) CircularProgressIndicator(Modifier.size(24.dp), color = Signal)
+                if (selection != null) LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    if (selection.folders.isEmpty()) item { Text("暂无收藏夹") }
+                    items(selection.folders, key = { it.id }) { folder ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = folder.id in selectedFolders, enabled = !favoriteSaving,
+                                onCheckedChange = { checked -> selectedFolders = if (checked) selectedFolders + folder.id else selectedFolders - folder.id })
+                            Text(folder.title, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = favoriteSelection != null && !favoriteSaving, onClick = {
+            val selection = favoriteSelection ?: return@TextButton
+            favoriteSaving = true
+            scope.launch {
+                runCatching { BiliApi.updateFavorites(selection, selectedFolders, cookie) }.rethrowCancellation()
+                    .onSuccess { bookmarked = selectedFolders.isNotEmpty(); showFavorites = false }
+                    .onFailure { favoriteError = it.message ?: "收藏保存失败" }
+                favoriteSaving = false
+            }
+        }) { Text(if (favoriteSaving) "保存中…" else "保存") } },
+        dismissButton = { TextButton(enabled = !favoriteSaving, onClick = { showFavorites = false }) { Text("取消") } }
+    )
+}
+
+private fun readPlayerPosition(view: WebView?, fallback: Long, onPosition: (Long) -> Unit) {
+    readPlayerSnapshot(view, fallback) { position, _ -> onPosition(position) }
+}
+
+private fun readPlayerSnapshot(view: WebView?, fallback: Long, onSnapshot: (Long, Boolean) -> Unit) {
+    if (view == null || (view as? SafeWebView)?.released == true) onSnapshot(fallback, true)
+    else view.evaluateJavascript("(function(){var v=document.querySelector('video');return v?{position:Math.round(v.currentTime*1000)||0,playing:!v.paused}:null;})()") {
+        val state = runCatching { JSONObject(it) }.getOrNull()
+        onSnapshot(state?.optLong("position", fallback)?.coerceAtLeast(0L) ?: fallback, state?.optBoolean("playing", true) ?: true)
     }
 }
 
@@ -1299,37 +1573,53 @@ private fun PlayerSettingsDialog(
 }
 
 @Composable
-private fun AudioPlayerScreen(video: VideoItem, onBack: () -> Unit) {
+private fun rememberAudioController(sessionKey: String): MediaController? {
     val context = LocalContext.current
-    var controller by remember { mutableStateOf<MediaController?>(null) }
+    var controller by remember(sessionKey) { mutableStateOf<MediaController?>(null) }
+    DisposableEffect(sessionKey) {
+        var disposed = false
+        val token = SessionToken(context, ComponentName(context, AudioPlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        future.addListener({
+            if (!disposed && !future.isCancelled) controller = runCatching { future.get() }.getOrNull()
+        }, ContextCompat.getMainExecutor(context))
+        onDispose {
+            disposed = true
+            MediaController.releaseFuture(future)
+            controller = null
+        }
+    }
+    return controller
+}
+
+@Composable
+private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, onBack: () -> Unit,
+    isPreparing: Boolean, preparationError: String, onRetry: () -> Unit) {
+    val context = LocalContext.current
     var isPlaying by remember { mutableStateOf(true) }
     var position by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
     var timerMinutes by remember { mutableStateOf(0) }
     var showTimerMenu by remember { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        val token = SessionToken(context, ComponentName(context, AudioPlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
-        future.addListener({
-            controller = runCatching { future.get() }.getOrNull()
-        }, MoreExecutors.directExecutor())
-        onDispose {
-            controller?.release()
-            future.cancel(false)
-        }
-    }
-
-    LaunchedEffect(controller) {
-        while (controller != null) {
-            controller?.let { player ->
-                isPlaying = player.isPlaying
-                position = player.currentPosition.coerceAtLeast(0L)
-                duration = player.duration.takeIf { it > 0L } ?: 0L
-                repeatMode = player.repeatMode
+    var playbackError by remember { mutableStateOf("") }
+    var hasMedia by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(controller, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (controller != null) {
+                controller.let { player ->
+                    isPlaying = player.isPlaying
+                    position = player.currentPosition.coerceAtLeast(0L)
+                    duration = player.duration.takeIf { it > 0L } ?: 0L
+                    repeatMode = player.repeatMode
+                    hasMedia = player.currentMediaItem != null
+                    val deadline = player.sessionExtras.getLong(AudioPlaybackService.EXTRA_TIMER_DEADLINE, 0L)
+                    timerMinutes = ((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 59_999L).div(60_000L).toInt()
+                    playbackError = if (player.playerError != null) "音频播放失败，请返回视频重试" else ""
+                }
+                delay(500L)
             }
-            delay(400L)
         }
     }
 
@@ -1349,9 +1639,18 @@ private fun AudioPlayerScreen(video: VideoItem, onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
+                    if (preparationError.isNotBlank()) RetryMessage(preparationError, onRetry)
+                    else if (playbackError.isNotBlank()) RetryMessage(playbackError, onRetry)
+                    if (controller != null && !hasMedia) {
+                        TextButton(onClick = onRetry, enabled = !isPreparing) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isPreparing) "正在准备音频…" else "重新播放")
+                        }
+                    }
                     Surface(color = PanelRaised, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp)) {
-                            Text("正在播放", color = Signal, style = MaterialTheme.typography.labelMedium)
+                            Text(if (hasMedia) "正在播放" else "音频已停止", color = Signal, style = MaterialTheme.typography.labelMedium)
                             Spacer(Modifier.height(24.dp))
                             Text(video.title, color = Ink, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(10.dp))
@@ -1373,19 +1672,19 @@ private fun AudioPlayerScreen(video: VideoItem, onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { controller?.seekBack() }, enabled = controller != null) {
+                        IconButton(onClick = { controller?.seekBack() }, enabled = controller != null && hasMedia) {
                             Icon(Icons.Default.Replay10, contentDescription = "后退十秒", tint = Ink, modifier = Modifier.size(31.dp))
                         }
                         Spacer(Modifier.width(18.dp))
-                        Surface(color = Signal, shape = RoundedCornerShape(28.dp), modifier = Modifier.size(64.dp).clickable {
+                        Surface(color = Signal, shape = RoundedCornerShape(28.dp), modifier = Modifier.size(64.dp).clickable(enabled = controller != null && hasMedia) {
                             controller?.let { if (it.isPlaying) it.pause() else it.play() }
                         }) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "暂停" else "播放", tint = Color(0xFF17140A), modifier = Modifier.size(31.dp))
+                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "暂停" else "播放", tint = OnSignal, modifier = Modifier.size(31.dp))
                             }
                         }
                         Spacer(Modifier.width(18.dp))
-                        IconButton(onClick = { controller?.seekForward() }, enabled = controller != null) {
+                        IconButton(onClick = { controller?.seekForward() }, enabled = controller != null && hasMedia) {
                             Icon(Icons.Default.Forward10, contentDescription = "前进十秒", tint = Ink, modifier = Modifier.size(31.dp))
                         }
                     }
@@ -1419,8 +1718,8 @@ private fun AudioPlayerScreen(video: VideoItem, onBack: () -> Unit) {
                             Column(Modifier.padding(14.dp)) {
                                 Text("定时关闭", color = Ink, style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(10.dp))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    listOf(0, 15, 30, 60, 90).forEach { minutes ->
+                                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(listOf(0, 15, 30, 60, 90)) { minutes ->
                                         OutlinedButton(
                                             onClick = {
                                                 timerMinutes = minutes
@@ -1444,24 +1743,6 @@ private fun AudioPlayerScreen(video: VideoItem, onBack: () -> Unit) {
     }
 }
 
-private const val LONG_PRESS_PLAYER_TAG = "bili_text_long_press"
-
-private fun playerControlScript(rate: Float, danmaku: Boolean, subtitles: Boolean, opacity: Float): String {
-    val safeRate = rate.coerceIn(0.25f, 4f)
-    val safeOpacity = opacity.coerceIn(0.1f, 1f)
-    return """(function(){
-        var v=document.querySelector('video');
-        if(v){v.__biliTextBaseRate=$safeRate;v.playbackRate=$safeRate;}
-        var dmSelectors='[class*="danmaku"],[id*="danmaku"],[class*="dm-layer"],[class*="dm-item"],[id*="dm-layer"]';
-        document.querySelectorAll(dmSelectors).forEach(function(el){
-            el.style.display=${if (danmaku) "''" else "'none'"};
-            el.style.opacity='$safeOpacity';
-        });
-        if(v&&v.textTracks){Array.prototype.forEach.call(v.textTracks,function(track){track.mode=${if (subtitles) "'showing'" else "'disabled'"};});}
-        document.querySelectorAll('[class*="subtitle"],[class*="caption"]').forEach(function(el){el.style.opacity=${if (subtitles) "'1'" else "'0'"};});
-    })();""".trimIndent()
-}
-
 @Composable
 private fun OfficialVideoPlayer(
     video: VideoItem,
@@ -1472,115 +1753,104 @@ private fun OfficialVideoPlayer(
     playbackRate: Float = 1f,
     danmakuEnabled: Boolean = true,
     subtitlesEnabled: Boolean = true,
-    danmakuOpacity: Float = 1f
+    danmakuOpacity: Float = 1f,
+    initialPositionMs: Long = 0L,
+    autoplay: Boolean = true,
+    onPlayerReady: (WebView?) -> Unit
 ) {
-    val playerUrl = remember(video.id, pageNumber, quality) {
-         val page = pageNumber.coerceAtLeast(1)
-         val qualityParam = if (quality > 0) "&quality=$quality" else ""
-         "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$page&p=$page$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=1"
+    val playerUrl = remember(video.id, pageNumber, quality, autoplay) {
+        val qualityParam = if (quality > 0) "&quality=$quality" else ""
+        "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$pageNumber&p=$pageNumber$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=${if (autoplay) 1 else 0}"
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    var webViewRef by remember(video.id, pageNumber) { mutableStateOf<WebView?>(null) }
-    var isFullscreen by remember(video.id, pageNumber) { mutableStateOf(false) }
-    var chromeClient by remember(video.id, pageNumber) { mutableStateOf<OfficialPlayerChromeClient?>(null) }
+    var webViewRef by remember { mutableStateOf<SafeWebView?>(null) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var chromeClient by remember { mutableStateOf<OfficialPlayerChromeClient?>(null) }
+    var playerError by remember(playerUrl) { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+    val settingsScript by rememberUpdatedState(PlayerScripts.settings(playbackRate, danmakuEnabled, subtitlesEnabled, danmakuOpacity, initialPositionMs, autoplay))
     BackHandler(enabled = isFullscreen) { chromeClient?.hideCustomView() }
-    LaunchedEffect(webViewRef, playbackRate, danmakuEnabled, subtitlesEnabled, danmakuOpacity) {
-        webViewRef?.evaluateJavascript(
-            playerControlScript(playbackRate, danmakuEnabled, subtitlesEnabled, danmakuOpacity),
-            null
-        )
+    LaunchedEffect(webViewRef, settingsScript) {
+        webViewRef?.takeUnless { it.released }?.evaluateJavascript(settingsScript, null)
     }
     DisposableEffect(lifecycleOwner, webViewRef, continueVideoInBackground) {
+        val view = webViewRef
         val observer = LifecycleEventObserver { _, event ->
-            val webView = webViewRef ?: return@LifecycleEventObserver
+            if (view == null || view.released) return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_STOP -> webView.evaluateJavascript(
-                    if (continueVideoInBackground) {
-                        "(function(){var v=document.querySelector('video');if(v){v.__biliTextWasPlaying=!v.paused;}})()"
-                    } else {
-                        "(function(){var v=document.querySelector('video');if(v){v.__biliTextWasPlaying=false;v.pause();}})()"
-                    }, null
-                )
-                Lifecycle.Event.ON_START -> if (continueVideoInBackground) webView.evaluateJavascript(
-                    "(function(){var v=document.querySelector('video');if(v&&v.__biliTextWasPlaying){v.play().catch(function(){});v.__biliTextWasPlaying=false;}})()", null
-                )
+                Lifecycle.Event.ON_STOP -> view.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');if(v){v.__biliTextWasPlaying=!v.paused;${if (continueVideoInBackground) "" else "v.pause();"}}})()", null)
+                Lifecycle.Event.ON_START -> view.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');if(v&&v.__biliTextWasPlaying){v.__biliTextWasPlaying=false;v.play().catch(function(){});}})()", null)
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    key(playerUrl) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().height(232.dp).background(Color.Black, RoundedCornerShape(8.dp)),
-            factory = { viewContext ->
-            installBilibiliCookies(cookie)
-            WebView(viewContext).apply {
-                webViewRef = this
-                tag = playerUrl
-                setBackgroundColor(AndroidColor.BLACK)
-                // Keep WebView's default compositor so HTML5 video frames are
-                // composited into the Compose surface on Android 15.
-                setLayerType(View.LAYER_TYPE_NONE, null)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.cacheMode = WebSettings.LOAD_DEFAULT
-                settings.userAgentString = BROWSER_USER_AGENT
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
-                // Let the official player own CDN requests. WebView's media pipeline
-                // handles signed URLs and byte ranges more reliably than an app proxy.
-                webViewClient = BiliPlayerWebViewClient()
-                OfficialPlayerChromeClient(viewContext) { isFullscreen = it }.also {
-                    chromeClient = it
-                    webChromeClient = it
-                }
-                setOnTouchListener { touchedView, event ->
-                    val playerView = touchedView as? WebView
-                    when (event.action) {
-                        android.view.MotionEvent.ACTION_UP,
-                        android.view.MotionEvent.ACTION_CANCEL -> {
-                            if (playerView?.tag == LONG_PRESS_PLAYER_TAG) {
-                                playerView.tag = playerUrl
-                                playerView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.playbackRate=v.__biliTextBaseRate||1;}})()", null)
-                            }
-                            playerView?.evaluateJavascript(
-                                "document.querySelector('video')?.play().catch(()=>{})",
-                                null
-                            )
-                        }
-                    }
-                    false
-                }
-                isLongClickable = true
-                setOnLongClickListener { touchedView ->
-                    val playerView = touchedView as? WebView ?: return@setOnLongClickListener false
-                    playerView.tag = LONG_PRESS_PLAYER_TAG
-                    playerView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.playbackRate=2;v.play().catch(function(){});}})()", null)
-                    true
-                }
-                loadUrl(playerUrl)
-            }
-        },
-        update = { webView ->
-            if (webView.tag != playerUrl) {
-                webView.tag = playerUrl
-                webView.loadUrl(playerUrl)
-            }
-        },
-        onRelease = { webView ->
-            val client = webView.webChromeClient as? OfficialPlayerChromeClient
-            client?.dispose()
-            if (chromeClient === client) chromeClient = null
-            webView.stopLoading()
-            webView.loadUrl("about:blank")
-            webView.removeAllViews()
-            webView.destroy()
+    if (playerError.isNotBlank()) {
+        Column(Modifier.fillMaxWidth().height(180.dp).background(Panel), verticalArrangement = Arrangement.Center) {
+            RetryMessage(playerError) { playerError = ""; reload++ }
         }
+    } else key(playerUrl, reload) {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().height(232.dp).background(Color.Black),
+            factory = { viewContext ->
+                installBilibiliCookies(cookie)
+                SafeWebView(viewContext).apply {
+                    webViewRef = this
+                    onPlayerReady(this)
+                    setBackgroundColor(AndroidColor.BLACK)
+                    setLayerType(View.LAYER_TYPE_NONE, null)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    settings.userAgentString = BROWSER_USER_AGENT
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                    webViewClient = BiliPlayerWebViewClient({ settingsScript }) { message ->
+                        chromeClient?.dispose()
+                        playerError = message
+                    }
+                    OfficialPlayerChromeClient(viewContext) { isFullscreen = it }.also {
+                        chromeClient = it
+                        webChromeClient = it
+                    }
+                    loadUrl(playerUrl)
+                }
+            },
+            update = { if (!it.released) it.evaluateJavascript(settingsScript, null) },
+            onRelease = { view ->
+                if (!view.released) (view.webChromeClient as? OfficialPlayerChromeClient)?.dispose()
+                if (webViewRef === view) {
+                    chromeClient?.dispose()
+                    chromeClient = null
+                    webViewRef = null
+                    onPlayerReady(null)
+                }
+                view.release()
+            }
         )
+    }
+}
+
+private class SafeWebView(context: Context) : WebView(context) {
+    var released = false
+        private set
+
+    fun release(rendererGone: Boolean = false) {
+        if (released) return
+        released = true
+        if (!rendererGone) {
+            stopLoading()
+            loadUrl("about:blank")
+        }
+        (parent as? ViewGroup)?.removeView(this)
+        removeAllViews()
+        destroy()
     }
 }
 
@@ -1623,6 +1893,7 @@ private class OfficialPlayerChromeClient(
     }
 
     override fun onHideCustomView() {
+        if (customView == null) return
         val activity = context.findActivity()
         if (activity != null) {
             val decor = activity.window.decorView as FrameLayout
@@ -1643,91 +1914,37 @@ private class OfficialPlayerChromeClient(
     fun dispose() = onHideCustomView()
 }
 
-/** Observes the official player without changing its media requests. */
-private class BiliPlayerWebViewClient : StableWebViewClient() {
+/** Leaves signed media requests and byte ranges with Chromium. */
+private class BiliPlayerWebViewClient(
+    private val settingsScript: () -> String,
+    onFailure: (String) -> Unit
+) : StableWebViewClient(onFailure) {
     override fun onPageFinished(view: WebView?, url: String?) {
-        // Keep the play call inside the page's own input event so Chromium
-        // treats it as a real user gesture and allows media playback.
-        view?.evaluateJavascript(
-            """(function(){
-                if (window.__biliTextPlayHook) return;
-                window.__biliTextPlayHook = true;
-                function playVideo(){
-                    var video = document.querySelector('video');
-                    if (!video) return;
-                    // Chromium permits muted playback without a prior gesture;
-                    // unmute immediately while this handler still has the gesture.
-                    video.muted = true;
-                    var promise = video.play();
-                    video.muted = false;
-                    if (promise && promise.catch) {
-                        promise.catch(function(){});
-                    }
+        val player = view as? SafeWebView ?: return
+        if (player.released || url == "about:blank") return
+        player.evaluateJavascript(PlayerScripts.gestures, null)
+        player.evaluateJavascript(settingsScript(), null)
+        listOf(500L, 1_500L, 5_000L).forEach { delayMs ->
+            player.postDelayed({
+                if (!player.released) {
+                    player.evaluateJavascript(PlayerScripts.layout, null)
+                    player.evaluateJavascript(settingsScript(), null)
                 }
-                document.addEventListener('touchend', playVideo, true);
-                document.addEventListener('click', playVideo, true);
-            })();""".trimIndent(),
-            null
-        )
-        view?.evaluateJavascript(
-            """(function(){
-                if (window.__biliTextGestureHook) return;
-                window.__biliTextGestureHook = true;
-                var lastTap = 0;
-                document.addEventListener('touchend', function(event){
-                    var now = Date.now();
-                    if (now - lastTap < 320) {
-                        var video = document.querySelector('video');
-                        var touch = event.changedTouches && event.changedTouches[0];
-                        if (video && touch) {
-                            var half = window.innerWidth / 2;
-                            video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + (touch.clientX < half ? -10 : 10)));
-                        }
-                        lastTap = 0;
-                    } else {
-                        lastTap = now;
-                    }
-                }, true);
-            })();""".trimIndent(),
-            null
-        )
-        fun tryStartVideo() {
-            view?.evaluateJavascript(
-                """(function(){
-                    var video = document.querySelector('video');
-                    if (!video) return 'no-video';
-                    if (!document.getElementById('biliTextLayoutFix')) {
-                        var style = document.createElement('style');
-                        style.id = 'biliTextLayoutFix';
-                        style.textContent = 'html,body{width:100%!important;height:56.25vw!important;min-height:200px!important;margin:0!important;overflow:hidden!important} .gsl-wrap,.gsl-area{width:100%!important;height:100%!important;min-height:200px!important} video{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important}';
-                        (document.head || document.documentElement).appendChild(style);
-                    }
-                    video.autoplay = true;
-                    try {
-                        var promise = video.play();
-                        if (promise && promise.catch) promise.catch(function(){});
-                    } catch (error) { }
-                })();""".trimIndent(),
-                null
-            )
+            }, delayMs)
         }
-        view?.postDelayed({ tryStartVideo() }, 1_500)
-        view?.postDelayed({ tryStartVideo() }, 5_000)
-        view?.postDelayed({ tryStartVideo() }, 10_000)
     }
 
     override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
-        if (request?.isForMainFrame == true) {
-            Log.e("BiliPlayer", "Player page failed: ${error?.errorCode} ${error?.description}")
+        if (request?.isForMainFrame == true && (view as? SafeWebView)?.released == false) {
+            fail("播放器加载失败，请检查网络后重试")
         }
     }
 
     override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
-        if (request?.isForMainFrame == true) {
-            Log.e("BiliPlayer", "Player page HTTP ${response?.statusCode}")
+        if (request?.isForMainFrame == true && (view as? SafeWebView)?.released == false) {
+            fail("播放器加载失败（${response?.statusCode}）")
         }
     }
-
 }
 
 private fun installBilibiliCookies(cookie: String) {
@@ -1765,16 +1982,19 @@ private fun LoginDialog(onDismiss: () -> Unit, onOpenWebLogin: () -> Unit) {
             Column {
                 Text("通过哔哩哔哩官方网页完成登录，哔哩文字只读取当前会话来请求公开内容。", color = Muted, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(10.dp))
-                Text("登录信息保存在本机，不会上传到其他服务器。", color = Color(0xFFC7B977), style = MaterialTheme.typography.bodyMedium)
+                Text("登录信息保存在本机，不会上传到其他服务器。", color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
         },
-        confirmButton = { Button(onClick = onOpenWebLogin, colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = Color(0xFF17140A))) { Text("打开官方登录") } },
+        confirmButton = { Button(onClick = onOpenWebLogin, colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = OnSignal)) { Text("打开官方登录") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("稍后", color = Muted) } }
     )
 }
 
 @Composable
 private fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
+    var loginError by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+    var completed by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "关闭", tint = Ink) }
@@ -1785,22 +2005,32 @@ private fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
             Icon(Icons.Default.Lock, contentDescription = "安全连接", tint = Signal, modifier = Modifier.padding(end = 12.dp).size(18.dp))
         }
         Divider(color = Line)
-        AndroidView(
+        if (loginError.isNotBlank()) RetryMessage(loginError) { loginError = ""; reload++ }
+        else key(reload) { AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
-                WebView(context).apply {
+                SafeWebView(context).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
                     settings.userAgentString = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
-                    webViewClient = object : StableWebViewClient() {
+                    webViewClient = object : StableWebViewClient({ loginError = it }) {
                         override fun onPageFinished(view: WebView?, url: String?) {
+                            if ((view as? SafeWebView)?.released != false || url == "about:blank" || completed) return
                             val cookies = CookieManager.getInstance().getCookie("https://bilibili.com").orEmpty()
-                            if (cookies.contains("SESSDATA=")) onLoggedIn(cookies)
+                            if (cookies.split(';').any { it.trim().startsWith("SESSDATA=") && it.substringAfter('=').isNotBlank() }) {
+                                completed = true
+                                onLoggedIn(cookies)
+                            }
+                        }
+                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                            if (request?.isForMainFrame == true) loginError = "登录页面加载失败，请重试"
                         }
                     }
                     loadUrl("https://passport.bilibili.com/h5-app/passport/login")
@@ -1808,18 +2038,25 @@ private fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
             },
             update = { },
             onRelease = { webView ->
-                webView.stopLoading()
-                webView.loadUrl("about:blank")
-                webView.removeAllViews()
-                webView.destroy()
+                webView.release()
             }
-        )
+        ) }
     }
 }
 
-private open class StableWebViewClient : WebViewClient() {
+private open class StableWebViewClient(private val onFailure: (String) -> Unit = {}) : WebViewClient() {
+    protected fun fail(message: String) = onFailure(message)
+
+    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+        val uri = request?.url ?: return true
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        return uri.scheme != "https" || !(host == "bilibili.com" || host.endsWith(".bilibili.com"))
+    }
+
     override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
         Log.e("WebView", "Renderer process gone; crashed=${detail?.didCrash()}")
+        (view as? SafeWebView)?.release(rendererGone = true)
+        fail("页面渲染已停止，请重试")
         return true
     }
 }
@@ -1827,6 +2064,23 @@ private open class StableWebViewClient : WebViewClient() {
 private object BiliApi {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     private const val REFERER = "https://www.bilibili.com/"
+    private data class CachedView(val time: Long, val data: String)
+    private val viewCache = linkedMapOf<String, CachedView>()
+
+    fun clearCache() = synchronized(viewCache) { viewCache.clear() }
+
+    private fun videoView(bvid: String, cookie: String): JSONObject {
+        val key = "$bvid\u0000$cookie"
+        synchronized(viewCache) {
+            viewCache[key]?.takeIf { SystemClock.elapsedRealtime() - it.time < 60_000L }?.let { return JSONObject(it.data) }
+        }
+        val result = request("https://api.bilibili.com/x/web-interface/view?bvid=${URLEncoder.encode(bvid, "UTF-8")}", cookie)
+        synchronized(viewCache) {
+            if (viewCache.size >= 32) viewCache.remove(viewCache.keys.first())
+            viewCache[key] = CachedView(SystemClock.elapsedRealtime(), result.toString())
+        }
+        return result
+    }
 
     suspend fun recommendations(cookie: String): List<VideoItem> = withContext(Dispatchers.IO) {
         val json = request("https://api.bilibili.com/x/web-interface/popular?ps=20&pn=1", cookie)
@@ -1879,17 +2133,17 @@ private object BiliApi {
         }
     }
 
-    suspend fun authorVideos(bvid: String, cookie: String): AuthorVideos = withContext(Dispatchers.IO) {
-        val view = request("https://api.bilibili.com/x/web-interface/view?bvid=${URLEncoder.encode(bvid, "UTF-8")}", cookie)
+    suspend fun authorVideos(bvid: String, cookie: String, page: Int = 1, keyword: String = ""): AuthorVideos = withContext(Dispatchers.IO) {
+        val view = videoView(bvid, cookie)
             .optJSONObject("data") ?: error("视频信息暂时不可用")
         val owner = view.optJSONObject("owner")
         val mid = owner?.optLong("mid", 0L) ?: 0L
         if (mid == 0L) error("无法获取 UP 主信息")
         val name = owner?.optString("name", "") ?: ""
         val data = runCatching {
-            requestAuthorVideosWbi(mid, cookie)
+            requestAuthorVideosWbi(mid, cookie, page, keyword)
         }.getOrElse {
-            request("https://api.bilibili.com/x/space/arc/search?mid=$mid&pn=1&ps=30&order=pubdate", cookie)
+            request("https://api.bilibili.com/x/space/arc/search?mid=$mid&pn=$page&ps=30&order=pubdate&keyword=${URLEncoder.encode(keyword, "UTF-8")}", cookie)
         }.optJSONObject("data")
         val list = data?.optJSONObject("list")?.optJSONArray("vlist")
             ?: return@withContext AuthorVideos(mid, name, emptyList())
@@ -1910,45 +2164,33 @@ private object BiliApi {
                 ))
             }
         }
-        AuthorVideos(mid, name, videos)
+        val count = data?.optJSONObject("page")?.optInt("count", 0) ?: 0
+        AuthorVideos(mid, name, videos, page * 30 < count)
     }
 
-    private fun requestAuthorVideosWbi(mid: Long, cookie: String): JSONObject {
-        val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie)
+    private fun requestAuthorVideosWbi(mid: Long, cookie: String, page: Int, keyword: String): JSONObject {
+        val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie, allowLoggedOut = true)
             .optJSONObject("data") ?: error("登录信息暂时不可用")
         val wbiImage = nav.optJSONObject("wbi_img") ?: error("WBI 信息不可用")
         val imgKey = wbiImage.optString("img_url").substringAfterLast('/').substringBeforeLast('.')
         val subKey = wbiImage.optString("sub_url").substringAfterLast('/').substringBeforeLast('.')
         if (imgKey.isBlank() || subKey.isBlank()) error("WBI 密钥不可用")
-        val mixinKey = mixinKey(imgKey + subKey)
         val params = sortedMapOf(
             "mid" to mid.toString(),
             "order" to "pubdate",
             "platform" to "web",
-            "pn" to "1",
+            "pn" to page.coerceAtLeast(1).toString(),
+            "keyword" to keyword.trim(),
             "ps" to "30",
             "web_location" to "1550101",
             "wts" to (System.currentTimeMillis() / 1000L).toString()
         )
-        val query = params.entries.joinToString("&") { (key, value) ->
-            "$key=${URLEncoder.encode(value.replace(Regex("[!'()*]"), ""), "UTF-8") }"
-        }
-        val rid = md5(query + mixinKey)
-        return request("https://api.bilibili.com/x/space/wbi/arc/search?$query&w_rid=$rid", cookie, "https://space.bilibili.com/$mid/video")
-    }
-
-    private fun mixinKey(source: String): String {
-        val table = intArrayOf(46, 31, 24, 30, 1, 6, 36, 15, 25, 11, 3, 12, 29, 21, 17, 2, 35, 22, 13, 19, 10, 8, 23, 0, 28, 16, 34, 14, 32, 27, 9, 18, 5, 26, 33, 7, 20, 4)
-        return buildString { table.forEach { index -> source.getOrNull(index)?.let(::append) } }.take(32)
-    }
-
-    private fun md5(value: String): String {
-        val digest = MessageDigest.getInstance("MD5").digest(value.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { byte -> "%02x".format(byte) }
+        val query = WbiSigner.sign(params, imgKey, subKey)
+        return request("https://api.bilibili.com/x/space/wbi/arc/search?$query", cookie, "https://space.bilibili.com/$mid/video")
     }
 
     suspend fun comments(bvid: String, cookie: String): List<VideoComment> = withContext(Dispatchers.IO) {
-        val viewData = request("https://api.bilibili.com/x/web-interface/view?bvid=${URLEncoder.encode(bvid, "UTF-8")}", cookie)
+        val viewData = videoView(bvid, cookie)
             .optJSONObject("data") ?: error("视频信息暂时不可用")
         val aid = viewData.optLong("aid", 0L)
         if (aid == 0L) return@withContext emptyList()
@@ -1969,7 +2211,7 @@ private object BiliApi {
     }
 
     suspend fun pages(bvid: String, cookie: String): List<VideoPage> = withContext(Dispatchers.IO) {
-        val data = request("https://api.bilibili.com/x/web-interface/view?bvid=${URLEncoder.encode(bvid, "UTF-8")}", cookie)
+        val data = videoView(bvid, cookie)
             .optJSONObject("data") ?: return@withContext emptyList()
         val pageItems = data.optJSONArray("pages") ?: return@withContext emptyList()
         buildList {
@@ -1979,25 +2221,60 @@ private object BiliApi {
                 add(VideoPage(
                     page = page,
                     title = cleanHtml(item.optString("part")).ifBlank { "第${page}集" },
-                    duration = formatDuration(item.optIntFlexible("duration"))
+                    duration = formatDuration(item.optIntFlexible("duration")),
+                    cid = item.optLong("cid")
                 ))
             }
         }
     }
 
-    suspend fun favoriteVideos(cookie: String, mid: Long): List<VideoItem> = withContext(Dispatchers.IO) {
-        if (mid == 0L) return@withContext emptyList()
-        val folders = request("https://api.bilibili.com/x/v3/fav/folder/created/list?up_mid=$mid&ps=20&pn=1", cookie)
+    suspend fun favoriteFolders(cookie: String, mid: Long, aid: Long = 0L): List<FavoriteFolder> = withContext(Dispatchers.IO) {
+        val folders = request("https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=$mid&rid=$aid&type=2", cookie)
             .optJSONObject("data")?.optJSONArray("list") ?: return@withContext emptyList()
-        val folder = (0 until folders.length()).mapNotNull { folders.optJSONObject(it) }
-            .firstOrNull { it.optLong("media_count", 0L) > 0L }
-            ?: folders.optJSONObject(0)
-            ?: return@withContext emptyList()
-        val mediaId = folder.optLong("id", 0L)
-        if (mediaId == 0L) return@withContext emptyList()
-        val medias = request("https://api.bilibili.com/x/v3/fav/resource/list?media_id=$mediaId&pn=1&ps=20&platform=web", cookie)
-            .optJSONObject("data")?.optJSONArray("medias") ?: return@withContext emptyList()
-        buildList { for (i in 0 until medias.length()) mediaToVideo(medias.optJSONObject(i))?.let(::add) }
+        buildList {
+            for (i in 0 until folders.length()) {
+                val item = folders.optJSONObject(i) ?: continue
+                val id = item.optLong("id")
+                if (id > 0L) add(FavoriteFolder(id, item.optString("title", "收藏夹"), item.optInt("fav_state") == 1))
+            }
+        }
+    }
+
+    suspend fun favoriteVideos(cookie: String, mediaId: Long, page: Int = 1): VideoResults = withContext(Dispatchers.IO) {
+        val data = request("https://api.bilibili.com/x/v3/fav/resource/list?media_id=$mediaId&pn=$page&ps=20&platform=web", cookie)
+            .optJSONObject("data") ?: return@withContext VideoResults(emptyList(), false)
+        val medias = data.optJSONArray("medias")
+        val videos = buildList {
+            if (medias != null) for (i in 0 until medias.length()) mediaToVideo(medias.optJSONObject(i))?.let(::add)
+        }
+        VideoResults(videos, data.optBoolean("has_more"))
+    }
+
+    suspend fun isFavoured(bvid: String, cookie: String): Boolean = withContext(Dispatchers.IO) {
+        val aid = videoView(bvid, cookie).optJSONObject("data")?.optLong("aid") ?: 0L
+        request("https://api.bilibili.com/x/v2/fav/video/favoured?aid=$aid", cookie)
+            .optJSONObject("data")?.optBoolean("favoured") ?: false
+    }
+
+    suspend fun favoriteSelection(bvid: String, cookie: String): FavoriteSelection = withContext(Dispatchers.IO) {
+        val aid = videoView(bvid, cookie).optJSONObject("data")?.optLong("aid") ?: 0L
+        check(aid > 0L) { "无法获取视频信息" }
+        val user = profile(cookie)
+        FavoriteSelection(aid, favoriteFolders(cookie, user.mid, aid))
+    }
+
+    suspend fun updateFavorites(selection: FavoriteSelection, selected: Set<Long>, cookie: String) = withContext(Dispatchers.IO) {
+        val before = selection.folders.filter { it.selected }.map { it.id }.toSet()
+        val add = selected - before
+        val remove = before - selected
+        if (add.isEmpty() && remove.isEmpty()) return@withContext
+        val csrf = cookie.split(';').map { it.trim() }.firstOrNull { it.startsWith("bili_jct=") }
+            ?.substringAfter('=').orEmpty()
+        check(csrf.isNotBlank()) { "登录已失效，请重新登录" }
+        val params = mapOf("rid" to selection.aid.toString(), "type" to "2",
+            "add_media_ids" to add.joinToString(","), "del_media_ids" to remove.joinToString(","), "csrf" to csrf)
+        val body = params.entries.joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, "UTF-8")}" }
+        request("https://api.bilibili.com/x/v3/fav/resource/deal", cookie, postBody = body)
     }
 
     suspend fun watchLater(cookie: String): List<VideoItem> = withContext(Dispatchers.IO) {
@@ -2018,7 +2295,7 @@ private object BiliApi {
             author = owner?.optString("name", "未知 UP 主") ?: item.optString("author", "未知 UP 主"),
             description = cleanHtml(item.optString("intro").ifBlank { item.optString("desc") }).ifBlank { "暂无简介" },
             duration = formatDuration(item.optIntFlexible("duration")),
-            views = formatCount(stats?.optIntFlexible("play") ?: item.optIntFlexible("play")),
+            views = formatCount(if (stats?.has("view") == true) stats.optIntFlexible("view") else stats?.optIntFlexible("play") ?: item.optIntFlexible("play")),
             date = formatRelativeDate(item.optLong("pubtime", item.optLong("pubdate", 0L))),
             tag = item.optString("tname").ifBlank { "视频" }
         )
@@ -2026,20 +2303,23 @@ private object BiliApi {
 
     suspend fun profile(cookie: String): UserProfile = withContext(Dispatchers.IO) {
         val data = request("https://api.bilibili.com/x/web-interface/nav", cookie).optJSONObject("data") ?: error("profile unavailable")
+        val mid = data.optLong("mid", 0L)
+        val stats = runCatching { request("https://api.bilibili.com/x/relation/stat?vmid=$mid", cookie).optJSONObject("data") }
+            .rethrowCancellation().getOrNull()
         UserProfile(
             mid = data.optLong("mid", 0L),
             name = data.optString("uname", "哔哩哔哩用户"),
             level = data.optInt("level_info", 0).takeIf { it > 0 } ?: data.optJSONObject("level_info")?.optInt("current_level", 0) ?: 0,
-            following = data.optInt("following", 0),
-            followers = data.optInt("follower", 0),
+            following = stats?.optInt("following", -1) ?: -1,
+            followers = stats?.optInt("follower", -1) ?: -1,
             coins = data.optDouble("money", 0.0).let { String.format(Locale.CHINA, "%.1f", it) }
         )
     }
 
-    suspend fun playback(bvid: String, cookie: String): PlaybackSource = withContext(Dispatchers.IO) {
-        val view = request("https://api.bilibili.com/x/web-interface/view?bvid=${URLEncoder.encode(bvid, "UTF-8")}", cookie)
+    suspend fun playback(bvid: String, cookie: String, page: Int = 1): PlaybackSource = withContext(Dispatchers.IO) {
+        val view = videoView(bvid, cookie)
         val pages = view.optJSONObject("data")?.optJSONArray("pages") ?: error("video pages unavailable")
-        val cid = pages.optJSONObject(0)?.optLong("cid", 0L) ?: 0L
+        val cid = pages.optJSONObject(page.coerceAtLeast(1) - 1)?.optLong("cid", 0L) ?: 0L
         if (cid == 0L) error("video cid unavailable")
 
         val playUrl = request(
@@ -2073,23 +2353,28 @@ private object BiliApi {
         )
     }
 
-    suspend fun audioUrl(bvid: String, cookie: String): String {
-        return playback(bvid, cookie).audioUrl
+    suspend fun audioUrl(bvid: String, cookie: String, page: Int): String {
+        return playback(bvid, cookie, page).audioUrl.also { check(PlaybackPolicy.allows(it)) { "音频地址不可用" } }
     }
 
-    private fun request(url: String, cookie: String, referer: String = REFERER): JSONObject {
+    private fun request(url: String, cookie: String, referer: String = REFERER, allowLoggedOut: Boolean = false, postBody: String? = null): JSONObject {
         var lastError: IOException? = null
-        repeat(2) { attempt ->
+        repeat(if (postBody == null) 2 else 1) { attempt ->
             val connection = URL(url).openConnection() as HttpURLConnection
             try {
                 connection.connectTimeout = 8_000
                 connection.readTimeout = 15_000
-                connection.instanceFollowRedirects = true
-                connection.requestMethod = "GET"
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = if (postBody == null) "GET" else "POST"
                 connection.setRequestProperty("Accept", "application/json")
                 connection.setRequestProperty("User-Agent", USER_AGENT)
                 connection.setRequestProperty("Referer", referer)
                 if (cookie.isNotBlank()) connection.setRequestProperty("Cookie", cookie)
+                if (postBody != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    connection.outputStream.use { it.write(postBody.toByteArray(Charsets.UTF_8)) }
+                }
 
                 val responseCode = connection.responseCode
                 val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
@@ -2099,7 +2384,7 @@ private object BiliApi {
                 }
                 val json = JSONObject(body)
                 val apiCode = json.optInt("code", 0)
-                if (apiCode != 0) {
+                if (apiCode != 0 && !(allowLoggedOut && apiCode == -101)) {
                     throw BiliApiException(json.optString("message").ifBlank { "哔哩哔哩接口暂不可用（$apiCode）" })
                 }
                 return json
@@ -2123,12 +2408,16 @@ private fun <T> Result<T>.rethrowCancellation(): Result<T> {
     return this
 }
 
-private fun startBackgroundPlayback(context: Context, video: VideoItem, audioUrl: String) {
+private fun startBackgroundPlayback(context: Context, video: VideoItem, audioUrl: String, page: Int, positionMs: Long, rate: Float) {
     val intent = Intent(context, AudioPlaybackService::class.java).apply {
         action = AudioPlaybackService.ACTION_PLAY
         putExtra(AudioPlaybackService.EXTRA_URL, audioUrl)
         putExtra(AudioPlaybackService.EXTRA_TITLE, video.title)
         putExtra(AudioPlaybackService.EXTRA_AUTHOR, video.author)
+        putExtra(AudioPlaybackService.EXTRA_BVID, video.id)
+        putExtra(AudioPlaybackService.EXTRA_PAGE, page)
+        putExtra(AudioPlaybackService.EXTRA_POSITION_MS, positionMs)
+        putExtra(AudioPlaybackService.EXTRA_RATE, rate)
     }
     ContextCompat.startForegroundService(context, intent)
 }
@@ -2141,7 +2430,7 @@ private fun sendAudioCommand(context: Context, action: String, value: Int) {
             AudioPlaybackService.ACTION_SET_REPEAT -> putExtra(AudioPlaybackService.EXTRA_REPEAT_MODE, value)
         }
     }
-    ContextCompat.startForegroundService(context, intent)
+    context.startService(intent)
 }
 
 private fun JSONObject.optIntFlexible(key: String): Int {

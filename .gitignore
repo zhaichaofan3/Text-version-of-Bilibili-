@@ -12,11 +12,8 @@ local.properties
 # Generated packages and local captures
 *.apk
 *.aab
-*.png
-*.webp
-*.jpg
-*.jpeg
-*.txt
+dist/
+local-artifacts/
 
 # Local test data
 playurl.json
