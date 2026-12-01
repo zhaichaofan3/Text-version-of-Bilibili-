@@ -12,6 +12,9 @@
 - 点击 UP 主查看其视频，支持接口搜索和分页
 - 个人资料、收藏夹选择与分页、稍后再看；详情页可选择收藏夹并保存收藏
 - Media3 后台听视频，支持通知栏、锁屏、播放控制、单曲循环、列表循环和定时关闭
+- 后台音频默认按当前视频的分集顺序续播；播放列表显示当前、之前及接下来的分集，支持点选、上一集／下一集，并保存队列和进度
+- 详情页可下载当前分集的视频（含声音的 MP4）或仅下载音频（M4A）；个人页“下载缓存”支持离线播放、取消、失败重试和删除
+- 下载完成后可“另存为”到手机选择的目录；缓存音频和已缓存视频的音轨均可用于后台听视频
 - 设置普通视频进入后台后是否继续播放
 - 个人页设置可切换原色深黑、雾白天蓝、樱花浅粉、清新薄荷、浅紫罗兰、深夜青六套颜色主题，自动保存选择
 - 视频与音频切换保留分集、进度和倍速，搜索及个人页提供音频快捷控制
@@ -38,6 +41,14 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 脚本为中文路径创建临时盘符，验证结束后自动移除。CI 也运行这三项检查。
 
+## 下载与离线播放
+
+在详情页选中分集，点击“下载当前分集”，选择视频或仅音频。下载任务由 WorkManager 保存，有网络时在前台通知中显示进度，临时网络故障会重试并校验断点范围。视频的画面和声音合成为一个 MP4；仅音频生成 M4A。实际可下载内容由当前账号的接口权限决定。
+
+在“个人 → 下载缓存”可查看进度和已完成文件。视频可看画面或只听声音，音频可后台播放；本地音频会优先读取缓存。由详情页启动音频时，队列包含该视频的全部分集，从当前集接着播放后续集；由缓存页启动时，队列只包含该视频已缓存的分集，按原始分集编号播放。
+
+缓存保存在应用内部，卸载应用会清除。需要长期保存或交给其他播放器时，请点击“另存为”，在系统文件选择器中指定位置，不需要申请所有文件访问权限。删除缓存不会删除已经另存的文件。
+
 ## 本地模拟器
 
 ```text
@@ -52,6 +63,11 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 - `app/src/main/java/com/example/bilitext/MainActivity.kt`：界面、播放器、登录和 B 站 API
 - `app/src/main/java/com/example/bilitext/AudioPlaybackService.kt`：Media3 后台音频服务
+- `app/src/main/java/com/example/bilitext/AudioQueue.kt`：分集队列、内部音频地址和播放状态保存
+- `app/src/main/java/com/example/bilitext/AudioQueueUi.kt`：播放列表及上一集／下一集
+- `app/src/main/java/com/example/bilitext/DownloadStore.kt`：缓存索引和持久下载任务
+- `app/src/main/java/com/example/bilitext/MediaDownloadWorker.kt`：后台下载、断点校验、MP4/M4A 保存
+- `app/src/main/java/com/example/bilitext/DownloadScreens.kt`：下载管理、本地视频播放和文件另存
 - `app/src/main/java/com/example/bilitext/AppNavigation.kt`：可恢复的页面栈和视频信息
 - `app/src/main/java/com/example/bilitext/AppTheme.kt`：主题配色与本地主题偏好
 - `app/src/main/java/com/example/bilitext/PlayerScripts.kt`：播放器设置与手势

@@ -3,7 +3,7 @@ package com.example.bilitext
 import java.io.Serializable
 import java.util.UUID
 
-internal enum class Screen { SEARCH, PROFILE, DETAIL, AUDIO_PLAYER, AUTHOR_VIDEOS, SETTINGS, LOGIN_WEB, FAVORITES, WATCH_LATER }
+internal enum class Screen { SEARCH, PROFILE, DETAIL, AUDIO_PLAYER, AUTHOR_VIDEOS, SETTINGS, LOGIN_WEB, FAVORITES, WATCH_LATER, DOWNLOADS }
 
 internal data class VideoItem(
     val id: String,

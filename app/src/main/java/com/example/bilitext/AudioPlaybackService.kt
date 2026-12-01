@@ -19,6 +19,12 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import android.net.Uri
+import kotlinx.coroutines.runBlocking
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -32,6 +38,10 @@ class AudioPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val timerHandler = Handler(Looper.getMainLooper())
     private var timerTask: Runnable? = null
+    private var activeTracks: List<AudioTrack> = emptyList()
+    private val progressTask = object : Runnable {
+        override fun run() { persistQueue(); timerHandler.postDelayed(this, 5_000L) }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -57,13 +67,36 @@ class AudioPlaybackService : MediaSessionService() {
                     put("User-Agent", "Mozilla/5.0 BiliText/0.1")
                 }
             )
+        val resolvingFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, dataSourceFactory)) { spec ->
+            val (bvid, page) = AudioAddress.parse(spec.uri.toString()) ?: throw java.io.IOException("无效的音频条目")
+            val cached = DownloadStore.get(this).audioFile(bvid, page)
+            val uri = if (cached != null) Uri.fromFile(cached) else {
+                val cookie = getSharedPreferences("bili_text", MODE_PRIVATE).getString("cookie", "").orEmpty()
+                Uri.parse(runBlocking { BiliApi.audioUrl(bvid, cookie, page) })
+            }
+            spec.withUri(uri)
+        }
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory))
             .setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setSeekBackIncrementMs(PlaybackPolicy.SEEK_INCREMENT_MS)
             .setSeekForwardIncrementMs(PlaybackPolicy.SEEK_INCREMENT_MS)
             .build()
+        player?.let { current ->
+            current.trackSelectionParameters = current.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            AudioQueueStore.load(this)?.let { saved -> setQueue(saved, false) }
+            current.addListener(object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = persistQueue()
+                override fun onIsPlayingChanged(isPlaying: Boolean) = persistQueue()
+                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) = persistQueue()
+                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                    if (current.mediaItemCount == 0) { activeTracks = emptyList(); persistQueue() }
+                }
+                override fun onPlayerError(error: PlaybackException) = persistQueue()
+            })
+        }
+        timerHandler.postDelayed(progressTask, 5_000L)
         mediaSession = MediaSession.Builder(this, player!!)
             .setSessionActivity(sessionActivity())
             .setCallback(object : MediaSession.Callback {
@@ -100,42 +133,38 @@ class AudioPlaybackService : MediaSessionService() {
         // Let Media3 process media-session intents so its foreground notification is kept in sync.
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_PLAY) {
-            val url = intent.getStringExtra(EXTRA_URL).orEmpty()
-            if (PlaybackPolicy.allows(url)) {
-                val bvid = intent.getStringExtra(EXTRA_BVID).orEmpty()
-                val page = intent.getIntExtra(EXTRA_PAGE, 1).coerceAtLeast(1)
-                val item = MediaItem.Builder()
-                    .setMediaId("$bvid:$page")
-                    .setUri(url)
-                    .setMimeType(MimeTypes.AUDIO_MP4)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(title)
-                            .setArtist(author)
-                            .setExtras(Bundle().apply {
-                                putString(EXTRA_BVID, bvid)
-                                putInt(EXTRA_PAGE, page)
-                            })
-                            .build()
-                    )
-                    .build()
-                player?.let { activePlayer ->
-                    val existing = (0 until activePlayer.mediaItemCount).firstOrNull {
-                        activePlayer.getMediaItemAt(it).mediaId == item.mediaId
-                    }
-                    if (existing != null) activePlayer.replaceMediaItem(existing, item) else activePlayer.addMediaItem(item)
-                    val index = existing ?: activePlayer.mediaItemCount - 1
-                    activePlayer.seekTo(index, intent.getLongExtra(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L))
-                    activePlayer.setPlaybackSpeed(intent.getFloatExtra(EXTRA_RATE, 1f).coerceIn(0.5f, 2f))
-                    activePlayer.prepare()
-                    activePlayer.play()
-                }
+            val queue = AudioQueueStore.takeRequest(this, intent.getStringExtra(EXTRA_QUEUE_REQUEST).orEmpty())
+            if (queue != null) {
+                setQueue(queue, true)
             } else {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun setQueue(queue: SavedAudioQueue, play: Boolean) {
+        val current = player ?: return
+        activeTracks = queue.tracks
+        val items = queue.tracks.map { track -> MediaItem.Builder().setMediaId(track.id)
+            .setUri(track.address).setMimeType(MimeTypes.AUDIO_MP4)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(track.label).setArtist(track.author)
+                .setExtras(Bundle().apply {
+                    putString(EXTRA_BVID, track.bvid); putInt(EXTRA_PAGE, track.page)
+                    putString(EXTRA_VIDEO_TITLE, track.videoTitle); putString(EXTRA_PART_TITLE, track.partTitle)
+                }).build()).build() }
+        current.setMediaItems(items, queue.index, queue.position)
+        current.setPlaybackSpeed(queue.rate)
+        current.repeatMode = queue.repeat
+        if (play) { current.prepare(); current.play() }
+        persistQueue()
+    }
+
+    private fun persistQueue() {
+        val current = player ?: return
+        AudioQueueStore.save(this, SavedAudioQueue(activeTracks, current.currentMediaItemIndex.coerceAtLeast(0),
+            if (current.playbackState == Player.STATE_ENDED) 0L else current.currentPosition.coerceAtLeast(0), current.playbackParameters.speed, current.repeatMode))
     }
 
     private fun sessionActivity() = PendingIntent.getActivity(
@@ -172,6 +201,8 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        persistQueue()
+        timerHandler.removeCallbacks(progressTask)
         timerTask?.let(timerHandler::removeCallbacks)
         timerTask = null
         mediaSession?.release()
@@ -188,16 +219,16 @@ class AudioPlaybackService : MediaSessionService() {
         const val ACTION_SET_TIMER = "com.example.bilitext.action.SET_TIMER"
         const val ACTION_SET_REPEAT = "com.example.bilitext.action.SET_REPEAT"
         const val ACTION_STOP = "com.example.bilitext.action.STOP"
-        const val EXTRA_URL = "audio_url"
         const val EXTRA_TITLE = "audio_title"
         const val EXTRA_AUTHOR = "audio_author"
         const val EXTRA_MINUTES = "timer_minutes"
         const val EXTRA_REPEAT_MODE = "repeat_mode"
         const val EXTRA_BVID = "bvid"
         const val EXTRA_PAGE = "page"
-        const val EXTRA_POSITION_MS = "position_ms"
-        const val EXTRA_RATE = "playback_rate"
         const val EXTRA_TIMER_DEADLINE = "timer_deadline"
+        const val EXTRA_QUEUE_REQUEST = "queue_request"
+        const val EXTRA_VIDEO_TITLE = "video_title"
+        const val EXTRA_PART_TITLE = "part_title"
     }
 
     private fun setTimer(minutes: Int) {

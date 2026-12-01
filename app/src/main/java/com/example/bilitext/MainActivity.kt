@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -148,7 +149,7 @@ import java.util.Locale
 
 private const val BROWSER_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
 
-private data class UserProfile(
+internal data class UserProfile(
     val mid: Long,
     val name: String,
     val level: Int,
@@ -157,33 +158,35 @@ private data class UserProfile(
     val coins: String
 )
 
-private data class VideoComment(
+internal data class VideoComment(
     val text: String,
     val author: String,
     val likes: Int
 )
 
-private data class VideoPage(
+internal data class VideoPage(
     val page: Int,
     val title: String,
     val duration: String,
     val cid: Long
 )
 
-private data class FavoriteFolder(val id: Long, val title: String, val selected: Boolean = false)
-private data class FavoriteSelection(val aid: Long, val folders: List<FavoriteFolder>)
-private data class VideoResults(val items: List<VideoItem>, val hasMore: Boolean)
+internal data class FavoriteFolder(val id: Long, val title: String, val selected: Boolean = false)
+internal data class FavoriteSelection(val aid: Long, val folders: List<FavoriteFolder>)
+internal data class VideoResults(val items: List<VideoItem>, val hasMore: Boolean)
 
-private data class AuthorVideos(
+internal data class AuthorVideos(
     val mid: Long,
     val name: String,
     val videos: List<VideoItem>,
     val hasMore: Boolean = false
 )
 
-private data class PlaybackSource(
+internal data class PlaybackSource(
     val videoUrl: String,
-    val audioUrl: String
+    val audioUrl: String,
+    val videoBackups: List<String> = emptyList(),
+    val audioBackups: List<String> = emptyList()
 )
 
 private data class PlayerQuality(val label: String, val qn: Int)
@@ -330,7 +333,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                     val metadata = item.mediaMetadata
                     val bvid = metadata.extras?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty()
                     if (bvid.isBlank()) null else VideoItem(bvid,
-                        metadata.title?.toString().orEmpty(), metadata.artist?.toString().orEmpty(),
+                        metadata.extras?.getString(AudioPlaybackService.EXTRA_VIDEO_TITLE) ?: metadata.title?.toString().orEmpty(), metadata.artist?.toString().orEmpty(),
                         "", formatMillis(controller?.duration ?: 0L), "", "", "视频")
                 }
                 audioPlaying = controller?.isPlaying == true
@@ -521,10 +524,15 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         val origin = navigation.current.key
         val requestCookie = cookie
         audioJob = scope.launch {
-            runCatching { BiliApi.audioUrl(video.id, requestCookie, page) }.rethrowCancellation()
-                .onSuccess { url ->
+            runCatching {
+                val cached = DownloadStore.get(context).cachedPages(video.id)
+                val pages = runCatching { BiliApi.pages(video.id, requestCookie) }.rethrowCancellation()
+                    .getOrElse { if (cached.isNotEmpty()) cached else throw it }
+                AudioQueuePlan.fromPages(video, pages, page).copy(position = positionMs, rate = rate)
+            }.rethrowCancellation()
+                .onSuccess { queue ->
                     if (navigation.current.key == origin && cookie == requestCookie) {
-                        runCatching { startBackgroundPlayback(context, video, url, page, positionMs, rate) }
+                        runCatching { startBackgroundPlayback(context, queue) }
                             .onSuccess {
                                 lastAudioPage = page
                                 lastAudioPosition = positionMs
@@ -539,6 +547,13 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     }
     stateHolder.SaveableStateProvider(navigation.current.key) {
         when (screen) {
+            Screen.DOWNLOADS -> DownloadsScreen(onBack = ::back, onBeforeVideo = { controller?.pause() }, onPlayAudio = { entry ->
+                runCatching {
+                    val queue = AudioQueuePlan.fromPages(entry.video(), DownloadStore.get(context).cachedPages(entry.bvid), entry.page)
+                    startBackgroundPlayback(context, queue)
+                    navigation = navigation.push(Screen.AUDIO_PLAYER, entry.video())
+                }.onFailure { Toast.makeText(context, "本地音频暂时无法播放，请重试", Toast.LENGTH_SHORT).show() }
+            })
             Screen.LOGIN_WEB -> LoginWebScreen(onClose = ::back, onLoggedIn = ::completeLogin)
             Screen.FAVORITES, Screen.WATCH_LATER -> LibraryScreen(
                 title = if (screen == Screen.FAVORITES) "收藏的视频" else "稍后再看",
@@ -569,6 +584,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                     audioResume = audioResume[navigation.current.key],
                     onPlayInBackground = { page, position, rate -> playInBackground(video, page, position, rate) },
                     onOpenAuthor = { navigation = navigation.push(Screen.AUTHOR_VIDEOS, video) },
+                    onOpenDownloads = { navigation = navigation.push(Screen.DOWNLOADS) },
                     continueVideoInBackground = continueVideoInBackground,
                     isAudioLoading = isAudioLoading, audioStatus = audioStatus)
             }
@@ -595,9 +611,10 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 profile = profile, profileError = profileError, onRefreshProfile = ::refreshProfile,
                 onLogout = ::logout, onOpenLibrary = ::openLibrary,
                 onOpenSettings = { navigation = navigation.push(Screen.SETTINGS) },
+                onOpenDownloads = { navigation = navigation.push(Screen.DOWNLOADS) },
                 playingVideo = playingVideo, audioPlaying = audioPlaying,
                 onOpenAudio = { navigation = navigation.push(Screen.AUDIO_PLAYER, playingVideo) },
-                onToggleAudio = { controller?.let { if (it.isPlaying) it.pause() else it.play() } })
+                onToggleAudio = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } })
         }
     }
     if (showLoginDialog) LoginDialog(
@@ -631,6 +648,7 @@ private fun AppScaffold(
     onLogout: () -> Unit,
     onOpenLibrary: (Screen) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDownloads: () -> Unit,
     playingVideo: VideoItem?,
     audioPlaying: Boolean,
     onOpenAudio: () -> Unit,
@@ -680,7 +698,8 @@ private fun AppScaffold(
                     onRefresh = onRefreshProfile,
                     onLogout = onLogout,
                     onOpenLibrary = onOpenLibrary,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onOpenDownloads = onOpenDownloads
                 )
                 else -> Unit
             }
@@ -1034,7 +1053,8 @@ private fun ProfileScreen(
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
     onOpenLibrary: (Screen) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenDownloads: () -> Unit
 ) {
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize()) {
@@ -1062,6 +1082,7 @@ private fun ProfileScreen(
                     InfoLine("视频展示", "不加载封面图片")
                     InfoLine("播放方式", "点击后打开原视频")
                     ProfileAction("设置", "颜色主题与播放设置", Icons.Default.Settings, onOpenSettings)
+                    ProfileAction("下载缓存", "离线播放视频或音频", Icons.Default.Download, onOpenDownloads)
                 }
             }
         } else {
@@ -1093,6 +1114,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.height(10.dp))
                     ProfileAction("收藏的视频", "在这里继续阅读标题", Icons.Default.BookmarkBorder) { onOpenLibrary(Screen.FAVORITES) }
                     ProfileAction("稍后再看", "保留想看的内容", Icons.Default.PlayArrow) { onOpenLibrary(Screen.WATCH_LATER) }
+                    ProfileAction("下载缓存", "离线播放视频或音频", Icons.Default.Download, onOpenDownloads)
                     ProfileAction("设置", "颜色主题与播放设置", Icons.Default.Settings, onOpenSettings)
                     ProfileAction("账号设置", "通过哔哩哔哩官方页面管理", Icons.Default.Launch) {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://account.bilibili.com/account/home"))) }
@@ -1221,6 +1243,7 @@ private fun DetailScreen(
     onPlayInBackground: (Int, Long, Float) -> Unit,
     audioResume: Pair<Int, Long>?,
     onOpenAuthor: () -> Unit,
+    onOpenDownloads: () -> Unit,
     continueVideoInBackground: Boolean,
     isAudioLoading: Boolean,
     audioStatus: String
@@ -1237,6 +1260,7 @@ private fun DetailScreen(
     var subtitlesEnabled by rememberSaveable(video.id) { mutableStateOf(true) }
     var danmakuOpacity by rememberSaveable(video.id) { mutableStateOf(1f) }
     var showPlayerSettings by remember { mutableStateOf(false) }
+    var showDownload by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var playerView by remember { mutableStateOf<WebView?>(null) }
@@ -1378,6 +1402,11 @@ private fun DetailScreen(
                         Text(if (isAudioLoading) "正在准备音频…" else "后台听视频 · ${video.duration}")
                     }
                     Spacer(Modifier.height(9.dp))
+                    OutlinedButton(onClick = { showDownload = true }, modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(7.dp)) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp)); Text("下载当前分集")
+                    }
                     if (audioStatus.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
                         Text(audioStatus, color = if (audioStatus.startsWith("后台")) Signal else Warning, style = MaterialTheme.typography.bodyMedium)
@@ -1421,6 +1450,12 @@ private fun DetailScreen(
             onDismiss = { showPlayerSettings = false }
         )
     }
+    if (showDownload) DownloadChooser(video, selectedPage, pages.firstOrNull { it.page == selectedPage }?.title ?: video.title,
+        onDismiss = { showDownload = false }, onOpenDownloads = {
+            readPlayerSnapshot(playerView, resumePosition) { position, playing ->
+                resumePosition = position; autoplay = playing; onOpenDownloads()
+            }
+        })
     if (showFavorites) AlertDialog(
         onDismissRequest = { if (!favoriteSaving) showFavorites = false },
         title = { Text("收藏到") },
@@ -1604,6 +1639,8 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
     var showTimerMenu by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf("") }
     var hasMedia by remember { mutableStateOf(false) }
+    var partTitle by remember { mutableStateOf("") }
+    var locallyCached by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(controller, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -1614,6 +1651,10 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     duration = player.duration.takeIf { it > 0L } ?: 0L
                     repeatMode = player.repeatMode
                     hasMedia = player.currentMediaItem != null
+                    val extra = player.mediaMetadata.extras
+                    val page = extra?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: 1
+                    partTitle = "P$page · ${extra?.getString(AudioPlaybackService.EXTRA_PART_TITLE).orEmpty()}"
+                    locallyCached = DownloadStore.get(context).audioFile(extra?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty(), page) != null
                     val deadline = player.sessionExtras.getLong(AudioPlaybackService.EXTRA_TIMER_DEADLINE, 0L)
                     timerMinutes = ((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 59_999L).div(60_000L).toInt()
                     playbackError = if (player.playerError != null) "音频播放失败，请返回视频重试" else ""
@@ -1650,11 +1691,12 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     }
                     Surface(color = PanelRaised, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp)) {
-                            Text(if (hasMedia) "正在播放" else "音频已停止", color = Signal, style = MaterialTheme.typography.labelMedium)
+                            Text(if (hasMedia) (if (isPlaying) "正在播放" else "已暂停") + if (locallyCached) " · 本地缓存" else "" else "音频已停止", color = Signal, style = MaterialTheme.typography.labelMedium)
                             Spacer(Modifier.height(24.dp))
                             Text(video.title, color = Ink, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(10.dp))
                             Text(video.author, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                            if (hasMedia) Text(partTitle, color = Signal, style = MaterialTheme.typography.bodyMedium)
                             Spacer(Modifier.height(26.dp))
                             Slider(
                                 value = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f,
@@ -1677,7 +1719,7 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                         }
                         Spacer(Modifier.width(18.dp))
                         Surface(color = Signal, shape = RoundedCornerShape(28.dp), modifier = Modifier.size(64.dp).clickable(enabled = controller != null && hasMedia) {
-                            controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                            controller?.let { if (it.isPlaying) it.pause() else playAudio(it) }
                         }) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "暂停" else "播放", tint = OnSignal, modifier = Modifier.size(31.dp))
@@ -1689,6 +1731,8 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                         }
                     }
                     Spacer(Modifier.height(22.dp))
+                    AudioQueuePanel(controller)
+                    Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         TextButton(onClick = {
                             repeatMode = when (repeatMode) {
@@ -2061,7 +2105,7 @@ private open class StableWebViewClient(private val onFailure: (String) -> Unit =
     }
 }
 
-private object BiliApi {
+internal object BiliApi {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     private const val REFERER = "https://www.bilibili.com/"
     private data class CachedView(val time: Long, val data: String)
@@ -2332,24 +2376,28 @@ private object BiliApi {
         val videoItem = videoCandidates.filter { it.optString("codecs").startsWith("avc1", ignoreCase = true) }
             .maxByOrNull { it.optInt("height", 0) }
             ?: videoCandidates.maxByOrNull { it.optInt("height", 0) }
-        val videoUrl = videoItem?.optString("baseUrl").orEmpty().ifBlank {
-            videoItem?.optJSONArray("backupUrl")?.optString(0).orEmpty()
+        fun mediaAddresses(item: JSONObject?): List<String> {
+            val backups = item?.optJSONArray("backupUrl") ?: item?.optJSONArray("backup_url")
+            return PlaybackPolicy.mediaUrls(item?.optString("baseUrl").orEmpty().ifBlank { item?.optString("base_url").orEmpty() },
+                backups?.let { array -> (0 until array.length()).map { array.optString(it) } }.orEmpty())
         }
+        val videoAddresses = mediaAddresses(videoItem)
+        val videoUrl = videoAddresses.firstOrNull().orEmpty()
         val dashAudio = data.optJSONObject("dash")?.optJSONArray("audio")
         val audioCandidates = dashAudio?.let { array -> (0 until array.length()).mapNotNull { array.optJSONObject(it) } }.orEmpty()
         val dashItem = audioCandidates.filter { it.optString("codecs").startsWith("mp4a", ignoreCase = true) }
             .maxByOrNull { it.optInt("bandwidth", 0) }
             ?: audioCandidates.maxByOrNull { it.optInt("bandwidth", 0) }
-        val dashUrl = dashItem?.optString("baseUrl").orEmpty().ifBlank {
-            dashItem?.optJSONArray("backupUrl")?.optString(0).orEmpty()
-        }
-        val durl = data.optJSONArray("durl")?.optJSONObject(0)?.optString("url").orEmpty()
-        if (videoUrl.isBlank() && durl.isBlank()) error("video url unavailable")
+        val audioAddresses = mediaAddresses(dashItem)
+        val dashUrl = audioAddresses.firstOrNull().orEmpty()
+        val durl = PlaybackPolicy.mediaUrl(data.optJSONArray("durl")?.optJSONObject(0)?.optString("url").orEmpty(), emptyList())
+        if (videoUrl.isBlank() && durl.isBlank()) error("视频暂无可用的下载地址")
         val safeVideoUrl = videoUrl.ifBlank { durl }
         val safeAudioUrl = dashUrl.ifBlank { durl.ifBlank { videoUrl } }
         PlaybackSource(
             videoUrl = safeVideoUrl.replace("http://", "https://"),
-            audioUrl = safeAudioUrl.replace("http://", "https://")
+            audioUrl = safeAudioUrl.replace("http://", "https://"),
+            videoBackups = videoAddresses.drop(1), audioBackups = audioAddresses.drop(1)
         )
     }
 
@@ -2401,23 +2449,21 @@ private object BiliApi {
     }
 }
 
-private class BiliApiException(message: String) : IOException(message)
+internal class BiliApiException(message: String) : IOException(message)
 
 private fun <T> Result<T>.rethrowCancellation(): Result<T> {
     exceptionOrNull()?.let { if (it is CancellationException) throw it }
     return this
 }
 
-private fun startBackgroundPlayback(context: Context, video: VideoItem, audioUrl: String, page: Int, positionMs: Long, rate: Float) {
+private fun startBackgroundPlayback(context: Context, queue: SavedAudioQueue) {
+    val track = queue.tracks[queue.index]
+    val token = AudioQueueStore.request(context, queue)
     val intent = Intent(context, AudioPlaybackService::class.java).apply {
         action = AudioPlaybackService.ACTION_PLAY
-        putExtra(AudioPlaybackService.EXTRA_URL, audioUrl)
-        putExtra(AudioPlaybackService.EXTRA_TITLE, video.title)
-        putExtra(AudioPlaybackService.EXTRA_AUTHOR, video.author)
-        putExtra(AudioPlaybackService.EXTRA_BVID, video.id)
-        putExtra(AudioPlaybackService.EXTRA_PAGE, page)
-        putExtra(AudioPlaybackService.EXTRA_POSITION_MS, positionMs)
-        putExtra(AudioPlaybackService.EXTRA_RATE, rate)
+        putExtra(AudioPlaybackService.EXTRA_QUEUE_REQUEST, token)
+        putExtra(AudioPlaybackService.EXTRA_TITLE, "${track.videoTitle} · P${track.page}")
+        putExtra(AudioPlaybackService.EXTRA_AUTHOR, track.author)
     }
     ContextCompat.startForegroundService(context, intent)
 }

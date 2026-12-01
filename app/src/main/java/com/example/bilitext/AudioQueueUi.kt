@@ -1,0 +1,99 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
+package com.example.bilitext
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.session.MediaController
+
+internal fun playAudio(controller: MediaController) {
+    if (controller.playbackState == Player.STATE_ENDED) controller.seekToDefaultPosition()
+    if (controller.playbackState == Player.STATE_IDLE || controller.playerError != null) controller.prepare()
+    controller.play()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AudioQueuePanel(controller: MediaController?) {
+    var items by remember(controller) { mutableStateOf(emptyList<MediaItem>()) }
+    var index by remember(controller) { mutableStateOf(-1) }
+    var repeatMode by remember(controller) { mutableStateOf(Player.REPEAT_MODE_OFF) }
+    var show by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val downloadStore = remember { DownloadStore.get(context) }
+    val downloads by downloadStore.entries.collectAsState()
+    DisposableEffect(controller) {
+        fun refresh() {
+            items = if (controller == null) emptyList() else (0 until controller.mediaItemCount).map { controller.getMediaItemAt(it) }
+            index = controller?.currentMediaItemIndex ?: -1
+            repeatMode = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+        }
+        val listener = object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) = refresh()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refresh()
+            override fun onRepeatModeChanged(repeatMode: Int) = refresh()
+        }
+        controller?.addListener(listener); refresh()
+        onDispose { controller?.removeListener(listener) }
+    }
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(enabled = controller != null && index > 0, onClick = {
+                controller?.let { it.seekToDefaultPosition(index - 1); playAudio(it) }
+            }) { Icon(Icons.Default.SkipPrevious, "上一集", tint = if (index > 0) Ink else Dim) }
+            TextButton(onClick = { show = true }, enabled = items.isNotEmpty()) {
+                Icon(Icons.Default.QueueMusic, contentDescription = null)
+                Spacer(Modifier.width(6.dp)); Text("播放列表 · ${items.size}")
+            }
+            IconButton(enabled = controller != null && index >= 0 && index < items.lastIndex, onClick = {
+                controller?.let { it.seekToDefaultPosition(index + 1); playAudio(it) }
+            }) { Icon(Icons.Default.SkipNext, "下一集", tint = if (index < items.lastIndex) Ink else Dim) }
+        }
+        val next = if (repeatMode == Player.REPEAT_MODE_ONE) items.getOrNull(index)
+            else items.getOrNull(index + 1) ?: if (repeatMode == Player.REPEAT_MODE_ALL) items.firstOrNull() else null
+        Text(next?.let { "${if (repeatMode == Player.REPEAT_MODE_ONE) "单曲循环" else "接下来"}：${it.mediaMetadata.title}" } ?: "已到播放列表末尾",
+            color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    if (show) ModalBottomSheet(onDismissRequest = { show = false }, containerColor = Panel, contentColor = Ink) {
+        Text("播放列表 · ${items.size} 集", color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        Text("按分集顺序播放，点击可切换", color = Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = index.coerceAtLeast(0))
+        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).navigationBarsPadding()) {
+            itemsIndexed(items, key = { _, item -> item.mediaId }) { row, item ->
+                Column(Modifier.fillMaxWidth().background(if (row == index) SignalSoft else Panel)
+                    .clickable { controller?.let { it.seekToDefaultPosition(row); playAudio(it) }; show = false }
+                    .padding(horizontal = 20.dp, vertical = 14.dp)) {
+                    Text(when { row == index -> "正在播放"; row > index -> "接下来 · ${row - index}"; else -> "之前的分集" },
+                        color = if (row == index) Signal else Dim, style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(item.mediaMetadata.title?.toString().orEmpty(), color = if (row == index) Signal else Ink,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val bvid = item.mediaMetadata.extras?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty()
+                    val page = item.mediaMetadata.extras?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: 1
+                    if (downloads.any { it.bvid == bvid && it.page == page && downloadStore.file(it) != null }) {
+                        Text("已缓存 · 可离线播放", color = Signal, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text(item.mediaMetadata.extras?.getString(AudioPlaybackService.EXTRA_VIDEO_TITLE).orEmpty(),
+                        color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
