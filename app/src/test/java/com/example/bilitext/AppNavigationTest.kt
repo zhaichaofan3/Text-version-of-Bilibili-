@@ -46,4 +46,20 @@ class AppNavigationTest {
         assertEquals(1, state.entries.size)
         assertEquals(Screen.SEARCH, state.back().current.screen)
     }
+
+    @Test fun followedUpAuthorEntryKeepsMidNameAndBackStack() {
+        val stack = AppNavigation().root(Screen.PROFILE)
+            .push(Screen.FOLLOWINGS)
+            .push(Screen.AUTHOR_VIDEOS, authorMid = 42L, authorName = "UP 主")
+        assertEquals(42L, stack.current.authorMid)
+        assertEquals("UP 主", stack.current.authorName)
+        assertEquals("mid:42", stack.current.authorTargetKey())
+        assertEquals(Screen.FOLLOWINGS, stack.back().current.screen)
+    }
+
+    @Test fun videoAuthorTargetKeyUsesBvid() {
+        val entry = AppNavigation().push(Screen.AUTHOR_VIDEOS, first).current
+        assertEquals("bvid:BV-first", entry.authorTargetKey())
+        assertEquals(0L, entry.authorMid)
+    }
 }

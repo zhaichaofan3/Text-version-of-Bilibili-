@@ -9,8 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -177,6 +179,27 @@ internal fun VideoCover(url: String, modifier: Modifier = Modifier) {
             )
         } else {
             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Dim, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+internal fun UpAvatar(url: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = CoverLoader.peek(url), url) {
+        if (value == null && url.isNotBlank()) value = CoverLoader.load(context, url, 160)
+    }
+    Box(modifier.clip(CircleShape).background(SignalSoft), contentAlignment = Alignment.Center) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(Icons.Default.Person, contentDescription = null, tint = Dim, modifier = Modifier.size(22.dp))
         }
     }
 }
