@@ -57,6 +57,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmark
@@ -134,6 +135,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -208,6 +212,13 @@ private val playerRates = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 class MainActivity : ComponentActivity() {
     internal var onVideoBackground: (() -> Unit)? = null
+    internal var shortcutAuthor by mutableStateOf<AuthorShortcut?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readAuthorShortcut(intent)?.let { shortcutAuthor = it }
+    }
 
     override fun onUserLeaveHint() { onVideoBackground?.invoke(); super.onUserLeaveHint() }
     private val statsHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -236,10 +247,15 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
+        if (savedInstanceState == null) shortcutAuthor = readAuthorShortcut(intent)
         setContent {
             var theme by remember { mutableStateOf(loadAppTheme(this)) }
             BiliTextTheme(theme) {
-                BiliTextApp(theme) {
+                BiliTextApp(
+                    theme = theme,
+                    shortcutAuthor = shortcutAuthor,
+                    onShortcutHandled = { shortcutAuthor = null }
+                ) {
                     theme = it
                     saveAppTheme(this, it)
                 }
@@ -292,7 +308,12 @@ private fun BiliTextTheme(theme: AppTheme, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
+private fun BiliTextApp(
+    theme: AppTheme,
+    shortcutAuthor: AuthorShortcut?,
+    onShortcutHandled: () -> Unit,
+    onThemeChanged: (AppTheme) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
@@ -337,6 +358,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     var authorCollectionsError by remember { mutableStateOf("") }
     var authorCollectionsMid by remember { mutableStateOf(0L) }
     var authorCollectionsJob by remember { mutableStateOf<Job?>(null) }
+    var authorScrollReset by remember { mutableStateOf(false) }
     var authorJob by remember { mutableStateOf<Job?>(null) }
     var collectionVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var collectionLoading by remember { mutableStateOf(false) }
@@ -366,6 +388,9 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     var recommendError by remember { mutableStateOf("") }
     var recommendPage by remember { mutableStateOf(0) }
     var recommendJob by remember { mutableStateOf<Job?>(null) }
+    var recommendationUps by remember { mutableStateOf(loadRecommendationUps(context)) }
+    var followingFeedOffset by remember { mutableStateOf("") }
+    var selectedFeedPage by remember { mutableStateOf(0) }
     val controller = rememberAudioController(cookie)
     var playingVideo by remember { mutableStateOf<VideoItem?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
@@ -491,22 +516,52 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     fun loadRecommendations(refresh: Boolean = false) {
         recommendJob?.cancel()
         val requestCookie = cookie
-        val nextPage = if (refresh) (recommendPage % 50) + 1 else 1
+        val source = homeDisplayOptions.recommendSource
         recommendLoading = true
         recommendError = ""
+        if (!refresh) recommendVideos = emptyList()
         recommendJob = scope.launch {
-            runCatching { BiliApi.recommendations(requestCookie, nextPage) }.rethrowCancellation()
-                .onSuccess {
-                    if (cookie == requestCookie) {
-                        recommendVideos = it
-                        recommendPage = nextPage
-                        if (it.isEmpty()) recommendError = "暂时没有推荐内容"
+            try {
+                val items = when (source) {
+                    RecommendationSource.FOLLOWING -> {
+                        if (requestCookie.isBlank()) error("登录后才能查看关注动态")
+                        val page = BiliApi.followingFeed(requestCookie, if (refresh) followingFeedOffset else "")
+                        if (cookie == requestCookie) followingFeedOffset = page.nextOffset
+                        page.items
+                    }
+                    RecommendationSource.SELECTED -> {
+                        val ups = recommendationUps
+                        if (ups.isEmpty()) emptyList()
+                        else {
+                            val nextPage = if (refresh) (selectedFeedPage % 5) + 1 else 1
+                            val results = coroutineScope {
+                                ups.map { up ->
+                                    async { runCatching { BiliApi.authorVideosByMid(up.mid, up.name, requestCookie, nextPage) } }
+                                }.awaitAll()
+                            }
+                            val feeds = results.mapNotNull { it.getOrNull() }
+                            if (feeds.isEmpty()) {
+                                throw results.firstNotNullOfOrNull { it.exceptionOrNull() } ?: error("指定 UP 暂时没有视频")
+                            }
+                            if (cookie == requestCookie) selectedFeedPage = nextPage
+                            mergeRecommendationVideos(feeds.map { it.videos })
+                        }
+                    }
+                    else -> {
+                        val nextPage = if (refresh) (recommendPage % 50) + 1 else 1
+                        val result = BiliApi.recommendations(requestCookie, nextPage)
+                        if (cookie == requestCookie) recommendPage = nextPage
+                        result
                     }
                 }
-                .onFailure {
-                    if (cookie == requestCookie) recommendError = it.message ?: "推荐加载失败，请重试"
-                }
-            if (cookie == requestCookie) recommendLoading = false
+                if (cookie == requestCookie) recommendVideos = items
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (cookie == requestCookie) recommendError = error.message ?: "推荐加载失败，请重试"
+            } finally {
+                if (cookie == requestCookie) recommendLoading = false
+            }
         }
     }
     fun loadAuthorCollections(mid: Long) {
@@ -536,6 +591,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         authorSubmittedQuery = cleanQuery
         authorLoading = true
         authorError = ""
+        authorMid = entry.authorMid.coerceAtLeast(0L)
         if (page == 1) {
             authorVideos = emptyList()
             if (authorLoadedKey != entry.authorTargetKey()) {
@@ -631,8 +687,16 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         if (cookie.isNotBlank()) refreshProfile()
         if (submittedQuery.isNotBlank()) search(submittedQuery, navigate = false)
     }
-    LaunchedEffect(homeDisplayOptions.recommend, cookie) {
-        if (homeDisplayOptions.recommend) loadRecommendations()
+    LaunchedEffect(
+        homeDisplayOptions.recommend, homeDisplayOptions.recommendSource,
+        recommendationUps.map { it.mid }, cookie
+    ) {
+        if (homeDisplayOptions.recommend) {
+            followingFeedOffset = ""
+            selectedFeedPage = 0
+            recommendPage = 0
+            loadRecommendations()
+        }
     }
     LaunchedEffect(navigation.current.key) {
         when (screen) {
@@ -648,9 +712,24 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
             }
             Screen.FAVORITES, Screen.WATCH_LATER ->
                 if (libraryTarget != screen || (!libraryLoading && libraryVideos.isEmpty())) loadLibrary(screen)
-            Screen.FOLLOWINGS -> if (!followingLoaded && !followingLoading) loadFollowings()
+            Screen.FOLLOWINGS, Screen.RECOMMEND_SELECTION ->
+                if (!followingLoaded && !followingLoading) loadFollowings()
             else -> Unit
         }
+    }
+    LaunchedEffect(shortcutAuthor) {
+        val target = shortcutAuthor ?: return@LaunchedEffect
+        authorLoadedKey = ""
+        authorCollectionsJob?.cancel()
+        authorCollections = emptyList()
+        authorCollectionsMid = 0L
+        authorCollectionsError = ""
+        authorCollectionsLoading = false
+        authorScrollReset = true
+        navigation = AppNavigation().root(Screen.PROFILE).push(
+            Screen.AUTHOR_VIDEOS, authorMid = target.mid, authorName = target.name
+        )
+        onShortcutHandled()
     }
     LaunchedEffect(screen, controller) {
         if (screen == Screen.DETAIL) controller?.pause()
@@ -713,6 +792,8 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         recommendPage = 0
         recommendError = ""
         recommendLoading = false
+        followingFeedOffset = ""
+        selectedFeedPage = 0
         navigateRoot(Screen.PROFILE)
     }
     fun playInBackground(video: VideoItem, page: Int, positionMs: Long, rate: Float) {
@@ -773,6 +854,19 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 hasMore = authorHasMore,
                 onLoadMore = { loadAuthor(navigation.current, authorSubmittedQuery, authorPage + 1) },
                 showCovers = homeDisplayOptions.covers,
+                canPin = authorMid > 0L && authorName.isNotBlank(),
+                onPinShortcut = {
+                    val activity = context.findActivity()
+                    val result = activity?.let { pinAuthorShortcut(it, authorMid, authorName) }
+                    val message = when (result) {
+                        PinShortcutResult.REQUESTED -> "已发送添加到桌面的请求"
+                        PinShortcutResult.ALREADY_PINNED -> "该 UP 主已在桌面"
+                        else -> "当前桌面无法添加快捷方式"
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                },
+                resetScrollToTop = authorScrollReset,
+                onResetScrollHandled = { authorScrollReset = false },
                 collections = authorCollections, collectionsLoading = authorCollectionsLoading,
                 collectionsError = authorCollectionsError,
                 onRetryCollections = { loadAuthorCollections(authorMid) },
@@ -799,12 +893,24 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 onOpenUp = { up -> navigation = navigation.push(Screen.AUTHOR_VIDEOS, authorMid = up.mid, authorName = up.name) },
                 onLoadMore = { loadFollowings(followingPage + 1) },
                 onRetry = { loadFollowings(if (followingUps.isEmpty()) 1 else followingPage + 1) })
+            Screen.RECOMMEND_SELECTION -> RecommendationSelectionScreen(
+                selected = recommendationUps, ups = followingUps, isLoading = followingLoading,
+                errorText = followingError, hasMore = followingHasMore, onBack = ::back,
+                onSave = { ups ->
+                    recommendationUps = ups
+                    saveRecommendationUps(context, ups)
+                    back()
+                },
+                onLoadMore = { loadFollowings(followingPage + 1) },
+                onRetry = { loadFollowings(if (followingUps.isEmpty()) 1 else followingPage + 1) })
             Screen.SETTINGS -> SettingsScreen(
                 theme = theme, onThemeChanged = onThemeChanged,
                 homeDisplayOptions = homeDisplayOptions, onHomeDisplayOptionsChanged = {
                     homeDisplayOptions = it
                     saveHomeDisplayOptions(context, it)
                 },
+                recommendationUpsCount = recommendationUps.size,
+                onOpenRecommendationUps = { navigation = navigation.push(Screen.RECOMMEND_SELECTION) },
                 autoBackgroundAudio = autoBackgroundAudio, onAutoBackgroundAudioChanged = {
                     autoBackgroundAudio = it
                     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit().putBoolean("auto_background_audio", it).apply()
@@ -1126,7 +1232,7 @@ private fun SearchScreen(
             if (homeDisplayOptions.recommend) {
                 RecommendationFeed(
                     videos = recommendVideos, isLoading = recommendLoading, errorText = recommendError,
-                    showCovers = homeDisplayOptions.covers,
+                    showCovers = homeDisplayOptions.covers, source = homeDisplayOptions.recommendSource,
                     onRefresh = onRefreshRecommendations, onOpenVideo = onOpenVideo
                 )
             } else {
@@ -1238,6 +1344,10 @@ private fun AuthorVideosScreen(
     hasMore: Boolean,
     onLoadMore: () -> Unit,
     showCovers: Boolean,
+    canPin: Boolean,
+    onPinShortcut: () -> Unit,
+    resetScrollToTop: Boolean,
+    onResetScrollHandled: () -> Unit,
     collections: List<AuthorCollection>,
     collectionsLoading: Boolean,
     collectionsError: String,
@@ -1246,10 +1356,20 @@ private fun AuthorVideosScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
+    LaunchedEffect(resetScrollToTop) {
+        if (resetScrollToTop) {
+            listState.scrollToItem(0)
+            onResetScrollHandled()
+        }
+    }
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
             Text(title, color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = onPinShortcut, enabled = canPin) {
+                Icon(Icons.AutoMirrored.Filled.AddToHomeScreen, contentDescription = "添加到桌面",
+                    tint = if (canPin) Signal else Dim)
+            }
         }
         Divider(color = Line)
         Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1437,6 +1557,8 @@ private fun SettingsScreen(
     onThemeChanged: (AppTheme) -> Unit,
     homeDisplayOptions: HomeDisplayOptions,
     onHomeDisplayOptionsChanged: (HomeDisplayOptions) -> Unit,
+    recommendationUpsCount: Int,
+    onOpenRecommendationUps: () -> Unit,
     continueVideoInBackground: Boolean,
     autoBackgroundAudio: Boolean,
     onAutoBackgroundAudioChanged: (Boolean) -> Unit,
@@ -1451,7 +1573,8 @@ private fun SettingsScreen(
         Divider(color = Line)
         LazyColumn(Modifier.fillMaxSize().selectableGroup(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 22.dp)) {
             item {
-                HomeDisplaySettings(homeDisplayOptions, onHomeDisplayOptionsChanged)
+                HomeDisplaySettings(homeDisplayOptions, recommendationUpsCount, onOpenRecommendationUps,
+                    onHomeDisplayOptionsChanged)
                 Spacer(Modifier.height(20.dp))
                 Divider(color = Line)
                 Spacer(Modifier.height(22.dp))
@@ -2435,7 +2558,8 @@ internal object BiliApi {
                     views = formatCount(stat?.optIntFlexible("view") ?: 0),
                     date = formatRelativeDate(item.optLong("pubdate", 0L)),
                     tag = item.optString("tname").ifBlank { "推荐" },
-                    cover = coverUrl(item)
+                    cover = coverUrl(item),
+                    publishedAt = item.optLong("pubdate", 0L)
                 ))
             }
         }
@@ -2461,7 +2585,8 @@ internal object BiliApi {
                         views = formatCount(stat?.optIntFlexible("view") ?: 0),
                         date = formatRelativeDate(item.optLong("pubdate", 0L)),
                         tag = item.optString("tname", "热门"),
-                        cover = coverUrl(item)
+                        cover = coverUrl(item),
+                        publishedAt = item.optLong("pubdate", 0L)
                     )
                 )
             }
@@ -2490,7 +2615,8 @@ internal object BiliApi {
                     views = formatCount(item.optIntFlexible("play")),
                     date = item.optString("pubdate", ""),
                     tag = item.optString("typename", "视频"),
-                    cover = coverUrl(item)
+                    cover = coverUrl(item),
+                    publishedAt = item.optLong("pubdate", 0L)
                 ))
             }
         }
@@ -2533,7 +2659,8 @@ internal object BiliApi {
                     views = formatCount(item.optIntFlexible("play")),
                     date = formatRelativeDate(item.optLong("created", 0L)),
                     tag = "视频",
-                    cover = coverUrl(item)
+                    cover = coverUrl(item),
+                    publishedAt = item.optLong("created", 0L)
                 ))
             }
         }
@@ -2638,7 +2765,8 @@ internal object BiliApi {
             views = formatCount(stat?.optIntFlexible("view") ?: 0),
             date = formatRelativeDate(item.optLong("pubdate", item.optLong("ctime", 0L))),
             tag = "视频",
-            cover = coverUrl(item)
+            cover = coverUrl(item),
+            publishedAt = item.optLong("pubdate", item.optLong("ctime", 0L))
         )
     }
 
@@ -2664,6 +2792,49 @@ internal object BiliApi {
         }
         val total = data.optInt("total", 0)
         FollowingPage(items, page * 30 < total)
+    }
+
+    suspend fun followingFeed(cookie: String, offset: String = ""): FollowingFeedPage = withContext(Dispatchers.IO) {
+        val url = buildString {
+            append("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video")
+            append("&page_size=20&timezone_offset=-480&features=itemOpusStyle")
+            if (offset.isNotBlank()) append("&offset=").append(URLEncoder.encode(offset, "UTF-8"))
+        }
+        val data = request(url, cookie, "https://t.bilibili.com/").optJSONObject("data")
+            ?: return@withContext FollowingFeedPage(emptyList(), "")
+        val items = data.optJSONArray("items") ?: return@withContext FollowingFeedPage(emptyList(), "")
+        val nextOffset = if (data.optBoolean("has_more", true)) data.optString("offset") else ""
+        val videos = buildList {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val modules = item.optJSONObject("modules") ?: continue
+                val archive = modules.optJSONObject("module_dynamic")
+                    ?.optJSONObject("major")?.optJSONObject("archive") ?: continue
+                val bvid = archive.optString("bvid")
+                if (bvid.isBlank()) continue
+                val author = modules.optJSONObject("module_author")
+                val play = archive.optJSONObject("stat")?.opt("play")
+                val views = when (play) {
+                    is Number -> formatCount(play.toInt())
+                    is String -> play.ifBlank { "0" }
+                    else -> "0"
+                }
+                val publishedAt = author?.optLong("pub_ts", 0L) ?: 0L
+                add(VideoItem(
+                    id = bvid,
+                    title = cleanHtml(archive.optString("title")).ifBlank { "无标题视频" },
+                    author = author?.optString("name").orEmpty().ifBlank { "未知 UP 主" },
+                    description = cleanHtml(archive.optString("desc")).trim(),
+                    duration = archive.optString("duration_text").ifBlank { "--:--" },
+                    views = views,
+                    date = formatRelativeDate(publishedAt),
+                    tag = "关注",
+                    cover = coverUrl(archive),
+                    publishedAt = publishedAt
+                ))
+            }
+        }.distinctBy { it.id }
+        FollowingFeedPage(videos, nextOffset)
     }
 
     suspend fun comments(bvid: String, cookie: String): List<VideoComment> = withContext(Dispatchers.IO) {
@@ -2775,7 +2946,8 @@ internal object BiliApi {
             views = formatCount(if (stats?.has("view") == true) stats.optIntFlexible("view") else stats?.optIntFlexible("play") ?: item.optIntFlexible("play")),
             date = formatRelativeDate(item.optLong("pubtime", item.optLong("pubdate", 0L))),
             tag = item.optString("tname").ifBlank { "视频" },
-            cover = coverUrl(item)
+            cover = coverUrl(item),
+            publishedAt = item.optLong("pubtime", item.optLong("pubdate", 0L))
         )
     }
 

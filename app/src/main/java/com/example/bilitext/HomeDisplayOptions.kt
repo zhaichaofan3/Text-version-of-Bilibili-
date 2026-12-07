@@ -1,10 +1,13 @@
 package com.example.bilitext
 
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,12 +16,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
+internal object RecommendationSource {
+    const val ALL = "all"
+    const val FOLLOWING = "following"
+    const val SELECTED = "selected"
+
+    private val values = listOf(ALL, FOLLOWING, SELECTED)
+
+    fun normalize(value: String?): String = value?.takeIf { it in values } ?: ALL
+}
+
 internal data class HomeDisplayOptions(
     val usage: Boolean = true,
     val categories: Boolean = true,
     val watchLater: Boolean = true,
     val recommend: Boolean = false,
-    val covers: Boolean = false
+    val covers: Boolean = false,
+    val recommendSource: String = RecommendationSource.ALL
 ) {
     /** 推荐视频与使用概览互斥，开启推荐时关闭统计、分类和稍后再看预览。 */
     fun normalized(): HomeDisplayOptions =
@@ -27,9 +41,14 @@ internal data class HomeDisplayOptions(
 
 internal fun loadHomeDisplayOptions(context: Context): HomeDisplayOptions {
     val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-    return HomeDisplayOptions(prefs.getBoolean("home_usage", true),
-        prefs.getBoolean("home_categories", true), prefs.getBoolean("home_watch_later", true),
-        prefs.getBoolean("home_recommend", false), prefs.getBoolean("show_covers", false)).normalized()
+    return HomeDisplayOptions(
+        usage = prefs.getBoolean("home_usage", true),
+        categories = prefs.getBoolean("home_categories", true),
+        watchLater = prefs.getBoolean("home_watch_later", true),
+        recommend = prefs.getBoolean("home_recommend", false),
+        covers = prefs.getBoolean("show_covers", false),
+        recommendSource = RecommendationSource.normalize(prefs.getString("recommend_source", null))
+    ).normalized()
 }
 
 internal fun saveHomeDisplayOptions(context: Context, options: HomeDisplayOptions) {
@@ -37,11 +56,16 @@ internal fun saveHomeDisplayOptions(context: Context, options: HomeDisplayOption
     context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
         .putBoolean("home_usage", saved.usage).putBoolean("home_categories", saved.categories)
         .putBoolean("home_watch_later", saved.watchLater).putBoolean("home_recommend", saved.recommend)
-        .putBoolean("show_covers", saved.covers).apply()
+        .putBoolean("show_covers", saved.covers).putString("recommend_source", saved.recommendSource).apply()
 }
 
 @Composable
-internal fun HomeDisplaySettings(options: HomeDisplayOptions, onChanged: (HomeDisplayOptions) -> Unit) {
+internal fun HomeDisplaySettings(
+    options: HomeDisplayOptions,
+    selectedRecommendationCount: Int,
+    onOpenRecommendationUps: () -> Unit,
+    onChanged: (HomeDisplayOptions) -> Unit
+) {
     Column {
         Text("视频列表", color = Signal, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
@@ -67,8 +91,48 @@ internal fun HomeDisplaySettings(options: HomeDisplayOptions, onChanged: (HomeDi
         HomeDisplaySwitch("稍后再看预览", "展示全部视频，可向下滚动查看", options.watchLater,
             enabled = !options.recommend) { onChanged(options.copy(watchLater = it).normalized()) }
         if (options.recommend) {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = Line)
+            Spacer(Modifier.height(16.dp))
+            Text("推荐来源", color = Ink, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text("关注和指定 UP 需要登录账号。", color = Dim, style = MaterialTheme.typography.labelMedium)
+            SourceOption("综合推荐", "使用 B 站个性化推荐，接口异常时回退到热门", options.recommendSource == RecommendationSource.ALL) {
+                onChanged(options.copy(recommendSource = RecommendationSource.ALL))
+            }
+            SourceOption("只看关注", "只展示我关注的 UP 主的最近投稿", options.recommendSource == RecommendationSource.FOLLOWING) {
+                onChanged(options.copy(recommendSource = RecommendationSource.FOLLOWING))
+            }
+            SourceOption("指定 UP", "只展示我选择的几个 UP 主的视频", options.recommendSource == RecommendationSource.SELECTED) {
+                onChanged(options.copy(recommendSource = RecommendationSource.SELECTED))
+            }
+            if (options.recommendSource == RecommendationSource.SELECTED) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onOpenRecommendationUps).padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("选择 UP 主", color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(if (selectedRecommendationCount > 0) "已选择 $selectedRecommendationCount 个（最多 20 个）"
+                        else "尚未选择，点此添加", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("修改", color = Signal, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
             Text("推荐视频开启时，使用统计、常看分类和稍后再看预览暂不显示；关闭推荐后可重新开启。",
                 color = Signal, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun SourceOption(title: String, description: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (selected) Ink else Muted, style = MaterialTheme.typography.titleMedium)
+            Text(description, color = Dim, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

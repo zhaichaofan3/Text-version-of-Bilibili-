@@ -27,6 +27,7 @@ internal fun RecommendationFeed(
     isLoading: Boolean,
     errorText: String,
     showCovers: Boolean,
+    source: String,
     onRefresh: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit
 ) {
@@ -46,7 +47,7 @@ internal fun RecommendationFeed(
         ) {
             Column(Modifier.weight(1f)) {
                 Text("推荐视频", color = Ink, style = MaterialTheme.typography.titleLarge)
-                Text("根据当前账号和热门内容推荐，可随时换一批", color = Dim,
+                Text("${recommendationSourceLabel(source)} · 可随时换一批", color = Dim,
                     style = MaterialTheme.typography.labelMedium)
             }
             if (isLoading) {
@@ -76,7 +77,7 @@ internal fun RecommendationFeed(
                 Spacer(Modifier.width(10.dp))
                 Text("正在加载推荐…", color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
-            videos.isEmpty() -> Text("暂时没有推荐内容", color = Muted,
+            videos.isEmpty() -> Text(recommendationEmptyMessage(source), color = Muted,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
             else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->

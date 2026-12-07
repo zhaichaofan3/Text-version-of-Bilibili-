@@ -1,5 +1,6 @@
 package com.example.bilitext
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,5 +26,12 @@ class HomeDisplayOptionsTest {
         val options = HomeDisplayOptions(recommend = true, covers = true).normalized()
         assertTrue(options.recommend)
         assertTrue(options.covers)
+    }
+
+    @Test fun unknownRecommendSourceFallsBackToAll() {
+        assertEquals(RecommendationSource.ALL, RecommendationSource.normalize(null))
+        assertEquals(RecommendationSource.ALL, RecommendationSource.normalize("unknown"))
+        assertEquals(RecommendationSource.FOLLOWING, RecommendationSource.normalize("following"))
+        assertEquals(RecommendationSource.SELECTED, RecommendationSource.normalize("selected"))
     }
 }
