@@ -35,6 +35,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -337,6 +338,11 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     var continueVideoInBackground by rememberSaveable { mutableStateOf(loadContinueVideoInBackground(context)) }
     var autoBackgroundAudio by rememberSaveable { mutableStateOf(context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getBoolean("auto_background_audio", false)) }
     var homeDisplayOptions by remember { mutableStateOf(loadHomeDisplayOptions(context)) }
+    var recommendVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
+    var recommendLoading by remember { mutableStateOf(false) }
+    var recommendError by remember { mutableStateOf("") }
+    var recommendPage by remember { mutableStateOf(0) }
+    var recommendJob by remember { mutableStateOf<Job?>(null) }
     val controller = rememberAudioController(cookie)
     var playingVideo by remember { mutableStateOf<VideoItem?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
@@ -459,6 +465,27 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         navigation = navigation.push(target)
         loadLibrary(target)
     }
+    fun loadRecommendations(refresh: Boolean = false) {
+        recommendJob?.cancel()
+        val requestCookie = cookie
+        val nextPage = if (refresh) (recommendPage % 50) + 1 else 1
+        recommendLoading = true
+        recommendError = ""
+        recommendJob = scope.launch {
+            runCatching { BiliApi.recommendations(requestCookie, nextPage) }.rethrowCancellation()
+                .onSuccess {
+                    if (cookie == requestCookie) {
+                        recommendVideos = it
+                        recommendPage = nextPage
+                        if (it.isEmpty()) recommendError = "暂时没有推荐内容"
+                    }
+                }
+                .onFailure {
+                    if (cookie == requestCookie) recommendError = it.message ?: "推荐加载失败，请重试"
+                }
+            if (cookie == requestCookie) recommendLoading = false
+        }
+    }
     fun loadAuthor(video: VideoItem, query: String = "", page: Int = 1) {
         if (page > 1 && authorLoading) return
         val cleanQuery = query.trim()
@@ -488,6 +515,9 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         if (cookie.isNotBlank()) refreshProfile()
         if (submittedQuery.isNotBlank()) search(submittedQuery, navigate = false)
     }
+    LaunchedEffect(homeDisplayOptions.recommend, cookie) {
+        if (homeDisplayOptions.recommend) loadRecommendations()
+    }
     LaunchedEffect(navigation.current.key) {
         when (screen) {
             Screen.AUTHOR_VIDEOS -> navigation.current.video?.let {
@@ -515,6 +545,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         libraryJob?.cancel()
         authorJob?.cancel()
         audioJob?.cancel()
+        recommendJob?.cancel()
         controller?.pause()
         controller?.clearMediaItems()
         context.stopService(Intent(context, AudioPlaybackService::class.java))
@@ -536,6 +567,10 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         isAudioLoading = false
         isLoading = false
         searchLoadingMore = false
+        recommendVideos = emptyList()
+        recommendPage = 0
+        recommendError = ""
+        recommendLoading = false
         navigateRoot(Screen.PROFILE)
     }
     fun playInBackground(video: VideoItem, page: Int, positionMs: Long, rate: Float) {
@@ -586,7 +621,7 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 selectedFolderId = libraryFolderId,
                 onSelectFolder = { loadLibrary(screen, folderId = it) },
                 hasMore = libraryHasMore, onLoadMore = { loadLibrary(screen, libraryPage + 1) },
-                onRetry = { loadLibrary(screen) })
+                onRetry = { loadLibrary(screen) }, showCovers = homeDisplayOptions.covers)
             Screen.AUTHOR_VIDEOS -> AuthorVideosScreen(
                 title = authorName.ifBlank { "UP 主视频" }, videos = authorVideos,
                 isLoading = authorLoading, errorText = authorError, onBack = ::back,
@@ -594,7 +629,8 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 query = authorQuery, onQueryChanged = { authorQuery = it },
                 onSearch = { navigation.current.video?.let { loadAuthor(it, authorQuery) } },
                 hasMore = authorHasMore,
-                onLoadMore = { navigation.current.video?.let { loadAuthor(it, authorSubmittedQuery, authorPage + 1) } })
+                onLoadMore = { navigation.current.video?.let { loadAuthor(it, authorSubmittedQuery, authorPage + 1) } },
+                showCovers = homeDisplayOptions.covers)
             Screen.SETTINGS -> SettingsScreen(
                 theme = theme, onThemeChanged = onThemeChanged,
                 homeDisplayOptions = homeDisplayOptions, onHomeDisplayOptionsChanged = {
@@ -645,6 +681,8 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
                 videos = videos, searchText = searchText, onSearchTextChanged = { searchText = it; if (it.isBlank()) search("") },
                 submittedQuery = submittedQuery, dashboardCookie = cookie, homeDisplayOptions = homeDisplayOptions,
+                recommendVideos = recommendVideos, recommendLoading = recommendLoading, recommendError = recommendError,
+                onRefreshRecommendations = { loadRecommendations(refresh = true) },
                 isLoading = isLoading, isLoadingMore = searchLoadingMore,
                 hasMore = searchHasMore, errorText = errorText,
                 onLogin = { navigation = navigation.push(Screen.LOGIN_WEB) },
@@ -680,6 +718,10 @@ private fun AppScaffold(
     submittedQuery: String,
     dashboardCookie: String,
     homeDisplayOptions: HomeDisplayOptions,
+    recommendVideos: List<VideoItem>,
+    recommendLoading: Boolean,
+    recommendError: String,
+    onRefreshRecommendations: () -> Unit,
     isLoading: Boolean,
     isLoadingMore: Boolean,
     hasMore: Boolean,
@@ -723,6 +765,8 @@ private fun AppScaffold(
             when (selected) {
                 Screen.SEARCH -> SearchScreen(
                     submittedQuery = submittedQuery, dashboardCookie = dashboardCookie, homeDisplayOptions = homeDisplayOptions,
+                    recommendVideos = recommendVideos, recommendLoading = recommendLoading, recommendError = recommendError,
+                    onRefreshRecommendations = onRefreshRecommendations,
                     onOpenWatchLater = { onOpenLibrary(Screen.WATCH_LATER) }, onLogin = onLogin,
                     text = searchText,
                     onTextChanged = onSearchTextChanged,
@@ -808,30 +852,48 @@ private fun LoginStrip(onLogin: () -> Unit) {
 }
 
 @Composable
-private fun VideoCard(index: Int, video: VideoItem, onClick: () -> Unit) {
+internal fun VideoCard(index: Int, video: VideoItem, showCover: Boolean = false, onClick: () -> Unit) {
+    val withCover = showCover && video.cover.isNotBlank()
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp).clickable(onClick = onClick),
         color = Panel,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, Line)
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            Text(String.format(Locale.CHINA, "%02d", index), color = Dim, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(30.dp))
+        Row(Modifier.padding(if (withCover) 10.dp else 14.dp), verticalAlignment = Alignment.Top) {
+            if (withCover) {
+                VideoCover(video.cover, Modifier.width(112.dp).aspectRatio(16f / 9f))
+                Spacer(Modifier.width(12.dp))
+            } else {
+                Text(String.format(Locale.CHINA, "%02d", index), color = Dim, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(30.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(video.title, color = Ink, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(7.dp))
-                Text(video.description, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(10.dp))
+                if (!withCover) {
+                    Spacer(Modifier.height(7.dp))
+                    Text(video.description, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(if (withCover) 6.dp else 10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(video.tag, color = Signal, style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.width(10.dp))
-                    Text(video.author, color = Dim, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.width(10.dp))
-                    Text(video.views + " 播放", color = Dim, style = MaterialTheme.typography.labelMedium)
+                    Text(video.author, color = Dim, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (withCover) Modifier.weight(1f) else Modifier)
+                    if (!withCover) {
+                        Spacer(Modifier.width(10.dp))
+                        Text(video.views + " 播放", color = Dim, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (withCover) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(video.views + " 播放 · " + video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Spacer(Modifier.width(10.dp))
-            Text(video.duration, color = Muted, style = MaterialTheme.typography.labelMedium)
+            if (!withCover) {
+                Spacer(Modifier.width(10.dp))
+                Text(video.duration, color = Muted, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }
@@ -841,6 +903,10 @@ private fun SearchScreen(
     submittedQuery: String,
     dashboardCookie: String,
     homeDisplayOptions: HomeDisplayOptions,
+    recommendVideos: List<VideoItem>,
+    recommendLoading: Boolean,
+    recommendError: String,
+    onRefreshRecommendations: () -> Unit,
     onOpenWatchLater: () -> Unit,
     onLogin: () -> Unit,
     text: String,
@@ -855,6 +921,7 @@ private fun SearchScreen(
     errorText: String
 ) {
     val focusManager = LocalFocusManager.current
+    val showCovers = homeDisplayOptions.covers
     Column(Modifier.fillMaxSize()) {
         Header("搜索")
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -885,7 +952,15 @@ private fun SearchScreen(
             }
         }
         if (submittedQuery.isBlank()) {
-            UsageDashboard(dashboardCookie, homeDisplayOptions, onOpenVideo, onOpenWatchLater, onLogin)
+            if (homeDisplayOptions.recommend) {
+                RecommendationFeed(
+                    videos = recommendVideos, isLoading = recommendLoading, errorText = recommendError,
+                    showCovers = homeDisplayOptions.covers,
+                    onRefresh = onRefreshRecommendations, onOpenVideo = onOpenVideo
+                )
+            } else {
+                UsageDashboard(dashboardCookie, homeDisplayOptions, onOpenVideo, onOpenWatchLater, onLogin)
+            }
         } else if (isLoading) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -904,7 +979,7 @@ private fun SearchScreen(
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
-                    VideoCard(index = index + 1, video = video, onClick = { onOpenVideo(video) })
+                    VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
                 }
                 if (videos.isNotEmpty() && hasMore) {
                     item {
@@ -944,7 +1019,8 @@ private fun LibraryScreen(
     onSelectFolder: (Long) -> Unit,
     hasMore: Boolean,
     onLoadMore: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    showCovers: Boolean
 ) {
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -968,7 +1044,7 @@ private fun LibraryScreen(
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
-                    VideoCard(index = index + 1, video = video, onClick = { onOpenVideo(video) })
+                    VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
@@ -989,7 +1065,8 @@ private fun AuthorVideosScreen(
     onQueryChanged: (String) -> Unit,
     onSearch: () -> Unit,
     hasMore: Boolean,
-    onLoadMore: () -> Unit
+    onLoadMore: () -> Unit,
+    showCovers: Boolean
 ) {
     val focusManager = LocalFocusManager.current
     Column(Modifier.fillMaxSize().background(Canvas)) {
@@ -1033,7 +1110,7 @@ private fun AuthorVideosScreen(
                     Text(if (query.isBlank()) "暂无视频" else "没有匹配的视频", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
                 }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
-                    VideoCard(index = index + 1, video = video, onClick = { onOpenVideo(video) })
+                    VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
@@ -1078,7 +1155,7 @@ private fun ProfileScreen(
                     }
                     Spacer(Modifier.height(32.dp))
                     InfoLine("账号会话", "只保存在本机")
-                    InfoLine("视频展示", "不加载封面图片")
+                    InfoLine("视频展示", "文字列表，可在设置中显示封面")
                     InfoLine("播放方式", "点击后打开原视频")
                     ProfileAction("设置", "颜色主题与播放设置", Icons.Default.Settings, onOpenSettings)
                     ProfileAction("下载缓存", "离线播放视频或音频", Icons.Default.Download, onOpenDownloads)
@@ -2090,32 +2167,85 @@ internal object BiliApi {
         return result
     }
 
-    suspend fun recommendations(cookie: String): List<VideoItem> = withContext(Dispatchers.IO) {
-        val json = request("https://api.bilibili.com/x/web-interface/popular?ps=20&pn=1", cookie)
-        val items = json.optJSONObject("data")?.optJSONArray("list") ?: return@withContext emptyList()
-        buildList {
+    suspend fun recommendations(cookie: String, page: Int = 1): List<VideoItem> = withContext(Dispatchers.IO) {
+        runCatching { recommendFeed(cookie, page) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            ?: popular(cookie, page)
+    }
+
+    private fun recommendFeed(cookie: String, page: Int): List<VideoItem> {
+        val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie, allowLoggedOut = true)
+            .optJSONObject("data") ?: error("推荐信息暂时不可用")
+        val wbiImage = nav.optJSONObject("wbi_img") ?: error("WBI 信息不可用")
+        val imgKey = wbiImage.optString("img_url").substringAfterLast('/').substringBeforeLast('.')
+        val subKey = wbiImage.optString("sub_url").substringAfterLast('/').substringBeforeLast('.')
+        if (imgKey.isBlank() || subKey.isBlank()) error("WBI 密钥不可用")
+        val index = page.coerceAtLeast(1)
+        val params = sortedMapOf(
+            "web_location" to "1430654",
+            "y_num" to "10",
+            "fresh_type" to "4",
+            "feed_version" to "V8",
+            "fresh_idx" to index.toString(),
+            "fresh_idx_1h" to index.toString(),
+            "brush" to ((index - 1) * 20).toString(),
+            "homepage_ver" to "1",
+            "ps" to "20",
+            "wts" to (System.currentTimeMillis() / 1000L).toString()
+        )
+        val query = WbiSigner.sign(params, imgKey, subKey)
+        val items = request("https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd?$query", cookie)
+            .optJSONObject("data")?.optJSONArray("item") ?: return emptyList()
+        return buildList {
             for (i in 0 until items.length()) {
                 val item = items.optJSONObject(i) ?: continue
                 val bvid = item.optString("bvid")
                 if (bvid.isBlank()) continue
                 val owner = item.optJSONObject("owner")
                 val stat = item.optJSONObject("stat")
-                val seconds = item.optIntFlexible("duration")
+                add(VideoItem(
+                    id = bvid,
+                    title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
+                    author = owner?.optString("name", "未知 UP 主") ?: "未知 UP 主",
+                    description = "",
+                    duration = formatDuration(item.optIntFlexible("duration")),
+                    views = formatCount(stat?.optIntFlexible("view") ?: 0),
+                    date = formatRelativeDate(item.optLong("pubdate", 0L)),
+                    tag = item.optString("tname").ifBlank { "推荐" },
+                    cover = coverUrl(item)
+                ))
+            }
+        }
+    }
+
+    private fun popular(cookie: String, page: Int): List<VideoItem> {
+        val json = request("https://api.bilibili.com/x/web-interface/popular?ps=20&pn=${page.coerceAtLeast(1)}", cookie)
+        val items = json.optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
+        return buildList {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val bvid = item.optString("bvid")
+                if (bvid.isBlank()) continue
+                val owner = item.optJSONObject("owner")
+                val stat = item.optJSONObject("stat")
                 add(
                     VideoItem(
                         id = bvid,
                         title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
                         author = owner?.optString("name", "未知 UP 主") ?: "未知 UP 主",
                         description = cleanHtml(item.optString("desc")).ifBlank { "暂无简介" },
-                        duration = formatDuration(seconds),
+                        duration = formatDuration(item.optIntFlexible("duration")),
                         views = formatCount(stat?.optIntFlexible("view") ?: 0),
                         date = formatRelativeDate(item.optLong("pubdate", 0L)),
-                        tag = item.optString("tname", "热门")
+                        tag = item.optString("tname", "热门"),
+                        cover = coverUrl(item)
                     )
                 )
             }
         }
     }
+
+    private fun coverUrl(item: JSONObject): String =
+        CoverUrls.normalize(item.optString("pic").ifBlank { item.optString("cover") })
 
     suspend fun search(keyword: String, cookie: String, page: Int = 1): List<VideoItem> = withContext(Dispatchers.IO) {
         val encoded = URLEncoder.encode(keyword, "UTF-8")
@@ -2135,7 +2265,8 @@ internal object BiliApi {
                     duration = item.optString("duration", "--:--"),
                     views = formatCount(item.optIntFlexible("play")),
                     date = item.optString("pubdate", ""),
-                    tag = item.optString("typename", "视频")
+                    tag = item.optString("typename", "视频"),
+                    cover = coverUrl(item)
                 ))
             }
         }
@@ -2168,7 +2299,8 @@ internal object BiliApi {
                     duration = item.optString("length", "--:--"),
                     views = formatCount(item.optIntFlexible("play")),
                     date = formatRelativeDate(item.optLong("created", 0L)),
-                    tag = "视频"
+                    tag = "视频",
+                    cover = coverUrl(item)
                 ))
             }
         }
@@ -2305,7 +2437,8 @@ internal object BiliApi {
             duration = formatDuration(item.optIntFlexible("duration")),
             views = formatCount(if (stats?.has("view") == true) stats.optIntFlexible("view") else stats?.optIntFlexible("play") ?: item.optIntFlexible("play")),
             date = formatRelativeDate(item.optLong("pubtime", item.optLong("pubdate", 0L))),
-            tag = item.optString("tname").ifBlank { "视频" }
+            tag = item.optString("tname").ifBlank { "视频" },
+            cover = coverUrl(item)
         )
     }
 

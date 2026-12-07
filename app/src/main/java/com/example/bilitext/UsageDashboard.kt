@@ -97,10 +97,16 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                 } }
                 videos.isEmpty() -> item { Text("暂时没有稍后再看视频", color = Muted) }
                 else -> itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
+                    val withCover = options.covers && video.cover.isNotBlank()
                     Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth().clickable { onOpenVideo(video) }) {
-                        Row(Modifier.padding(14.dp)) {
-                            Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
+                        Row(Modifier.padding(if (withCover) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (withCover) {
+                                VideoCover(video.cover, Modifier.width(96.dp).aspectRatio(16f / 9f))
+                                Spacer(Modifier.width(10.dp))
+                            } else {
+                                Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
+                            }
                             Column(Modifier.weight(1f)) {
                                 Text(video.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(6.dp))

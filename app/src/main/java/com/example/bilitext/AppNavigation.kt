@@ -14,6 +14,7 @@ internal data class VideoItem(
     val views: String,
     val date: String,
     val tag: String,
+    val cover: String = "",
     val url: String = "https://www.bilibili.com/video/$id"
 ) : Serializable
 
