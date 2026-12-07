@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 卡片投影 -->
+    <path
+        android:pathData="M36,34h30a10,10 0 0 1 10,10v18a10,10 0 0 1 -10,10h-30a10,10 0 0 1 -10,-10v-18a10,10 0 0 1 10,-10z"
+        android:fillColor="#26000000" />
+    <!-- 文字卡片 -->
+    <path android:pathData="M36,30h30a10,10 0 0 1 10,10v18a10,10 0 0 1 -10,10h-30a10,10 0 0 1 -10,-10v-18a10,10 0 0 1 10,-10z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="26"
+                android:startY="30"
+                android:endX="76"
+                android:endY="68"
+                android:startColor="#FFFAF7FF"
+                android:endColor="#FFF1EBFF" />
+        </aapt:attr>
+    </path>
+    <!-- 文字行 -->
+    <path
+        android:pathData="M37,40h26"
+        android:strokeColor="#FF8B6CF7"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M37,49h19"
+        android:strokeColor="#FF8B6CF7"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M37,58h12"
+        android:strokeColor="#FF8B6CF7"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round" />
+    <!-- 播放角标 -->
+    <path android:pathData="M56,68a12,12 0 1 0 24,0a12,12 0 1 0 -24,0z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="56"
+                android:startY="56"
+                android:endX="80"
+                android:endY="80"
+                android:startColor="#FFBDA6FF"
+                android:endColor="#FF6B4BF5" />
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M65,63.2L74,68L65,72.8Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

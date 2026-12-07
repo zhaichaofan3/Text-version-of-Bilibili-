@@ -23,6 +23,7 @@
 - 下载完成后可“另存为”到手机选择的目录；缓存音频和已缓存视频的音轨均可用于后台听视频
 - 设置普通视频进入后台后是否继续播放，也可开启切出应用／息屏时自动转为后台音频
 - 个人页设置可切换原色深黑、雾白天蓝、樱花浅粉、清新薄荷、浅紫罗兰、深夜青六套颜色主题，自动保存选择
+- 设置可选择墨夜金、晴空蓝、樱粉、薄荷绿、紫罗兰五套桌面图标，选择保存在本机
 - 视频与音频切换保留分集、进度和倍速，搜索及个人页提供音频快捷控制
 - 进程重启后保留页面和视频信息，音频停止时可重新获取播放地址继续播放
 - 官方网页登录；退出账号清理本地会话和网页数据，媒体请求不携带登录 Cookie
@@ -101,6 +102,12 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 启用时跳至起点，保留原有播放／暂停状态；到终点后返回起点，页面离开和后台播放时也有效。进度拖到区间外会返回起点。区间和播放队列一起保存，应用重启后可以继续使用。切换其他分集会关闭区间循环，恢复原先的循环模式；也可从循环菜单关闭区间或选择其他循环模式。
 
+## 应用图标
+
+在“个人 → 设置 → 应用图标”选择桌面图标，提供墨夜金、晴空蓝、樱粉、薄荷绿、紫罗兰五套配色。选择保存在本机，返回桌面后生效；桌面图标会在几秒内更新，部分桌面需要重新进入桌面或重启桌面后才会显示新图标。
+
+图标切换只改变桌面的应用入口，不影响应用内已有的颜色主题、账号、下载、快捷方式或播放记录。系统“应用信息”页中的图标可能仍显示默认样式。
+
 ## 本地模拟器
 
 ```text
@@ -140,6 +147,8 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/DownloadScreens.kt`：下载管理、本地视频播放和文件另存
 - `app/src/main/java/com/example/bilitext/AppNavigation.kt`：可恢复的页面栈和视频信息
 - `app/src/main/java/com/example/bilitext/AppTheme.kt`：主题配色与本地主题偏好
+- `app/src/main/java/com/example/bilitext/LauncherIcon.kt`：桌面图标样式、切换与应用图标设置
+- `app/src/main/res/mipmap-anydpi/`：五套自适应桌面图标
 - `app/src/main/java/com/example/bilitext/LoginWebScreen.kt`：保留页面状态的登录界面、加载及异常恢复
 - `app/src/main/java/com/example/bilitext/LoginPolicy.kt`：登录导航、会话识别、验证限流及跳转保护
 - `app/src/main/java/com/example/bilitext/LoginSessionValidator.kt`：登录会话有效性校验

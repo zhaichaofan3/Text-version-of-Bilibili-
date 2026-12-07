@@ -213,6 +213,7 @@ private val playerRates = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 class MainActivity : ComponentActivity() {
     internal var onVideoBackground: (() -> Unit)? = null
     internal var shortcutAuthor by mutableStateOf<AuthorShortcut?>(null)
+    internal var pendingLauncherIcon: LauncherIconStyle? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -239,8 +240,20 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // 在应用退到后台后再切换入口，避免禁用当前任务所用的别名时把界面直接送回桌面。
+        val pending = pendingLauncherIcon ?: return
+        pendingLauncherIcon = null
+        val appContext = applicationContext
+        Thread { applyLauncherIcon(appContext, pending) }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 组件状态查询走后台线程，避免启动阶段阻塞主线程。
+        val savedLauncherIcon = loadLauncherIconStyle(this)
+        Thread { applyLauncherIcon(applicationContext, savedLauncherIcon) }.start()
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
@@ -382,6 +395,7 @@ private fun BiliTextApp(
     var audioJob by remember { mutableStateOf<Job?>(null) }
     var continueVideoInBackground by rememberSaveable { mutableStateOf(loadContinueVideoInBackground(context)) }
     var autoBackgroundAudio by rememberSaveable { mutableStateOf(context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getBoolean("auto_background_audio", false)) }
+    var launcherIcon by remember { mutableStateOf(loadLauncherIconStyle(context)) }
     var homeDisplayOptions by remember { mutableStateOf(loadHomeDisplayOptions(context)) }
     var recommendVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var recommendLoading by remember { mutableStateOf(false) }
@@ -911,6 +925,15 @@ private fun BiliTextApp(
                 },
                 recommendationUpsCount = recommendationUps.size,
                 onOpenRecommendationUps = { navigation = navigation.push(Screen.RECOMMEND_SELECTION) },
+                launcherIcon = launcherIcon,
+                onLauncherIconChanged = { option ->
+                    if (option != launcherIcon) {
+                        launcherIcon = option
+                        saveLauncherIconStyle(context, option)
+                        (context as? MainActivity)?.pendingLauncherIcon = option
+                        Toast.makeText(context, "已选择「${option.label}」图标，返回桌面后生效", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 autoBackgroundAudio = autoBackgroundAudio, onAutoBackgroundAudioChanged = {
                     autoBackgroundAudio = it
                     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit().putBoolean("auto_background_audio", it).apply()
@@ -1559,6 +1582,8 @@ private fun SettingsScreen(
     onHomeDisplayOptionsChanged: (HomeDisplayOptions) -> Unit,
     recommendationUpsCount: Int,
     onOpenRecommendationUps: () -> Unit,
+    launcherIcon: LauncherIconStyle,
+    onLauncherIconChanged: (LauncherIconStyle) -> Unit,
     continueVideoInBackground: Boolean,
     autoBackgroundAudio: Boolean,
     onAutoBackgroundAudioChanged: (Boolean) -> Unit,
@@ -1597,6 +1622,12 @@ private fun SettingsScreen(
                     Text(option.label, color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     RadioButton(selected = theme == option, onClick = null)
                 }
+            }
+            item {
+                Spacer(Modifier.height(20.dp))
+                Divider(color = Line)
+                Spacer(Modifier.height(22.dp))
+                LauncherIconSettings(launcherIcon, onLauncherIconChanged)
             }
             item {
                 Spacer(Modifier.height(20.dp))
