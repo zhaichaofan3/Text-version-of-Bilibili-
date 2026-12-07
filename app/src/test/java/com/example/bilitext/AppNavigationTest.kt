@@ -62,4 +62,16 @@ class AppNavigationTest {
         assertEquals("bvid:BV-first", entry.authorTargetKey())
         assertEquals(0L, entry.authorMid)
     }
+
+    @Test fun collectionEntryKeepsIdKindAndBackStack() {
+        val stack = AppNavigation().root(Screen.PROFILE)
+            .push(Screen.FOLLOWINGS)
+            .push(Screen.AUTHOR_VIDEOS, authorMid = 42L, authorName = "UP 主")
+            .push(Screen.COLLECTION_VIDEOS, authorMid = 42L, authorName = "UP 主",
+                collectionId = 7L, collectionKind = "season", collectionName = "合集", collectionCount = 9)
+        assertEquals("season:7", stack.current.collectionKey())
+        assertEquals(9, stack.current.collectionCount)
+        assertEquals(Screen.AUTHOR_VIDEOS, stack.back().current.screen)
+        assertEquals(Screen.FOLLOWINGS, stack.back().back().current.screen)
+    }
 }

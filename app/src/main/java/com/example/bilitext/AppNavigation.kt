@@ -3,7 +3,7 @@ package com.example.bilitext
 import java.io.Serializable
 import java.util.UUID
 
-internal enum class Screen { SEARCH, PROFILE, DETAIL, AUDIO_PLAYER, AUTHOR_VIDEOS, SETTINGS, LOGIN_WEB, FAVORITES, WATCH_LATER, DOWNLOADS, FOLLOWINGS }
+internal enum class Screen { SEARCH, PROFILE, DETAIL, AUDIO_PLAYER, AUTHOR_VIDEOS, SETTINGS, LOGIN_WEB, FAVORITES, WATCH_LATER, DOWNLOADS, FOLLOWINGS, COLLECTION_VIDEOS }
 
 internal data class VideoItem(
     val id: String,
@@ -23,11 +23,17 @@ internal data class NavigationEntry(
     val video: VideoItem? = null,
     val key: String = UUID.randomUUID().toString(),
     val authorMid: Long = 0L,
-    val authorName: String = ""
+    val authorName: String = "",
+    val collectionId: Long = 0L,
+    val collectionKind: String = "",
+    val collectionName: String = "",
+    val collectionCount: Int = 0
 ) : Serializable {
     /** 作者页的稳定标识：从视频进入用 bvid，从关注列表进入用 mid。 */
     fun authorTargetKey(): String =
         if (authorMid > 0L) "mid:$authorMid" else "bvid:${video?.id.orEmpty()}"
+
+    fun collectionKey(): String = "$collectionKind:$collectionId"
 }
 
 internal data class AppNavigation(
@@ -35,8 +41,20 @@ internal data class AppNavigation(
 ) : Serializable {
     val current: NavigationEntry get() = entries.last()
 
-    fun push(screen: Screen, video: VideoItem? = null, authorMid: Long = 0L, authorName: String = ""): AppNavigation =
-        copy(entries = entries + NavigationEntry(screen, video, authorMid = authorMid, authorName = authorName))
+    fun push(
+        screen: Screen,
+        video: VideoItem? = null,
+        authorMid: Long = 0L,
+        authorName: String = "",
+        collectionId: Long = 0L,
+        collectionKind: String = "",
+        collectionName: String = "",
+        collectionCount: Int = 0
+    ): AppNavigation = copy(entries = entries + NavigationEntry(
+        screen, video, authorMid = authorMid, authorName = authorName,
+        collectionId = collectionId, collectionKind = collectionKind,
+        collectionName = collectionName, collectionCount = collectionCount
+    ))
 
     fun back(): AppNavigation = if (entries.size > 1) copy(entries = entries.dropLast(1)) else root(Screen.SEARCH)
 

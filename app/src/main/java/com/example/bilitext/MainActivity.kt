@@ -35,6 +35,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -142,6 +143,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import java.io.IOException
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -181,8 +183,7 @@ internal data class AuthorVideos(
     val mid: Long,
     val name: String,
     val videos: List<VideoItem>,
-    val hasMore: Boolean = false,
-    val categories: List<VideoCategory> = emptyList()
+    val hasMore: Boolean = false
 )
 
 internal data class PlaybackSource(
@@ -330,9 +331,20 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
     var authorLoading by remember { mutableStateOf(false) }
     var authorError by remember { mutableStateOf("") }
     var authorLoadedKey by remember { mutableStateOf("") }
-    var authorCategories by remember { mutableStateOf(emptyList<VideoCategory>()) }
-    var authorTid by remember { mutableStateOf(0) }
+    var authorMid by remember { mutableStateOf(0L) }
+    var authorCollections by remember { mutableStateOf(emptyList<AuthorCollection>()) }
+    var authorCollectionsLoading by remember { mutableStateOf(false) }
+    var authorCollectionsError by remember { mutableStateOf("") }
+    var authorCollectionsMid by remember { mutableStateOf(0L) }
+    var authorCollectionsJob by remember { mutableStateOf<Job?>(null) }
     var authorJob by remember { mutableStateOf<Job?>(null) }
+    var collectionVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
+    var collectionLoading by remember { mutableStateOf(false) }
+    var collectionError by remember { mutableStateOf("") }
+    var collectionPage by remember { mutableStateOf(1) }
+    var collectionHasMore by remember { mutableStateOf(false) }
+    var collectionLoadedKey by remember { mutableStateOf("") }
+    var collectionJob by remember { mutableStateOf<Job?>(null) }
     var followingUps by remember { mutableStateOf(emptyList<FollowedUp>()) }
     var followingLoading by remember { mutableStateOf(false) }
     var followingError by remember { mutableStateOf("") }
@@ -497,7 +509,23 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
             if (cookie == requestCookie) recommendLoading = false
         }
     }
-    fun loadAuthor(entry: NavigationEntry, query: String = "", page: Int = 1, tid: Int = authorTid) {
+    fun loadAuthorCollections(mid: Long) {
+        if (mid <= 0L) return
+        if (authorCollectionsMid == mid && (authorCollectionsLoading || authorCollectionsError.isBlank())) return
+        authorCollectionsJob?.cancel()
+        val requestCookie = cookie
+        authorCollectionsMid = mid
+        authorCollections = emptyList()
+        authorCollectionsError = ""
+        authorCollectionsLoading = true
+        authorCollectionsJob = scope.launch {
+            runCatching { BiliApi.authorCollections(requestCookie, mid) }.rethrowCancellation()
+                .onSuccess { if (authorCollectionsMid == mid) authorCollections = it }
+                .onFailure { if (authorCollectionsMid == mid) authorCollectionsError = "合集和系列暂时无法加载" }
+            if (authorCollectionsMid == mid) authorCollectionsLoading = false
+        }
+    }
+    fun loadAuthor(entry: NavigationEntry, query: String = "", page: Int = 1) {
         if (page > 1 && authorLoading) return
         val cleanQuery = query.trim()
         authorJob?.cancel()
@@ -506,19 +534,21 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         authorName = fallbackName
         authorQuery = cleanQuery
         authorSubmittedQuery = cleanQuery
-        authorTid = tid
         authorLoading = true
         authorError = ""
         if (page == 1) {
             authorVideos = emptyList()
-            if (authorLoadedKey != entry.authorTargetKey()) authorCategories = emptyList()
+            if (authorLoadedKey != entry.authorTargetKey()) {
+                authorCollections = emptyList()
+                authorCollectionsError = ""
+            }
         }
         authorJob = scope.launch {
             runCatching {
                 if (entry.authorMid > 0L) {
-                    BiliApi.authorVideosByMid(entry.authorMid, fallbackName, requestCookie, page, cleanQuery, tid)
+                    BiliApi.authorVideosByMid(entry.authorMid, fallbackName, requestCookie, page, cleanQuery)
                 } else {
-                    BiliApi.authorVideos(entry.video?.id ?: error("无法获取视频信息"), requestCookie, page, cleanQuery, tid)
+                    BiliApi.authorVideos(entry.video?.id ?: error("无法获取视频信息"), requestCookie, page, cleanQuery)
                 }
             }.rethrowCancellation()
                 .onSuccess {
@@ -527,10 +557,41 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                     authorPage = page
                     authorHasMore = it.hasMore
                     authorLoadedKey = entry.authorTargetKey()
-                    if (it.categories.isNotEmpty()) authorCategories = it.categories
+                    authorMid = it.mid
+                    if (page == 1) loadAuthorCollections(it.mid)
                     if (authorVideos.isEmpty() && cleanQuery.isNotBlank()) authorError = "没有匹配的视频"
                 }.onFailure { authorError = it.message ?: "加载失败，请重试" }
             authorLoading = false
+        }
+    }
+    fun loadCollection(entry: NavigationEntry, page: Int = 1) {
+        if (page > 1 && collectionLoading) return
+        val collectionId = entry.collectionId
+        val kind = CollectionKind.fromId(entry.collectionKind)
+        if (collectionId <= 0L || kind == null) return
+        val key = entry.collectionKey()
+        collectionJob?.cancel()
+        val requestCookie = cookie
+        val requestMid = entry.authorMid
+        val requestName = entry.authorName
+        collectionLoading = true
+        collectionError = ""
+        if (page == 1) collectionVideos = emptyList()
+        collectionJob = scope.launch {
+            runCatching {
+                if (kind == CollectionKind.SEASON) {
+                    BiliApi.seasonArchives(requestCookie, requestMid, requestName, collectionId, page)
+                } else {
+                    BiliApi.seriesArchives(requestCookie, requestMid, requestName, collectionId, page)
+                }
+            }.rethrowCancellation()
+                .onSuccess {
+                    collectionVideos = if (page == 1) it.items else (collectionVideos + it.items).distinctBy { video -> video.id }
+                    collectionPage = page
+                    collectionHasMore = it.hasMore
+                    collectionLoadedKey = key
+                }.onFailure { collectionError = it.message ?: "合集内容加载失败，请重试" }
+            collectionLoading = false
         }
     }
     fun loadFollowings(page: Int = 1) {
@@ -578,8 +639,12 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
             Screen.AUTHOR_VIDEOS -> {
                 val entry = navigation.current
                 if ((entry.authorMid > 0L || entry.video != null) && authorLoadedKey != entry.authorTargetKey()) {
-                    loadAuthor(entry, if (authorLoadedKey.isBlank()) authorSubmittedQuery else "", 1, 0)
+                    loadAuthor(entry, if (authorLoadedKey.isBlank()) authorSubmittedQuery else "")
                 }
+            }
+            Screen.COLLECTION_VIDEOS -> {
+                val entry = navigation.current
+                if (collectionLoadedKey != entry.collectionKey()) loadCollection(entry)
             }
             Screen.FAVORITES, Screen.WATCH_LATER ->
                 if (libraryTarget != screen || (!libraryLoading && libraryVideos.isEmpty())) loadLibrary(screen)
@@ -603,6 +668,8 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         profileJob?.cancel()
         libraryJob?.cancel()
         authorJob?.cancel()
+        authorCollectionsJob?.cancel()
+        collectionJob?.cancel()
         followingJob?.cancel()
         audioJob?.cancel()
         recommendJob?.cancel()
@@ -621,8 +688,15 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
         libraryTarget = null
         authorVideos = emptyList()
         authorLoadedKey = ""
-        authorCategories = emptyList()
-        authorTid = 0
+        authorMid = 0L
+        authorCollections = emptyList()
+        authorCollectionsMid = 0L
+        authorCollectionsError = ""
+        authorCollectionsLoading = false
+        collectionVideos = emptyList()
+        collectionLoadedKey = ""
+        collectionError = ""
+        collectionLoading = false
         authorSubmittedQuery = ""
         authorQuery = ""
         followingUps = emptyList()
@@ -695,12 +769,30 @@ private fun BiliTextApp(theme: AppTheme, onThemeChanged: (AppTheme) -> Unit) {
                 isLoading = authorLoading, errorText = authorError, onBack = ::back,
                 onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
                 query = authorQuery, onQueryChanged = { authorQuery = it },
-                onSearch = { loadAuthor(navigation.current, authorQuery, 1, authorTid) },
+                onSearch = { loadAuthor(navigation.current, authorQuery) },
                 hasMore = authorHasMore,
-                onLoadMore = { loadAuthor(navigation.current, authorSubmittedQuery, authorPage + 1, authorTid) },
+                onLoadMore = { loadAuthor(navigation.current, authorSubmittedQuery, authorPage + 1) },
                 showCovers = homeDisplayOptions.covers,
-                categories = authorCategories, selectedTid = authorTid,
-                onSelectCategory = { tid -> loadAuthor(navigation.current, authorSubmittedQuery, 1, tid) })
+                collections = authorCollections, collectionsLoading = authorCollectionsLoading,
+                collectionsError = authorCollectionsError,
+                onRetryCollections = { loadAuthorCollections(authorMid) },
+                onOpenCollection = { collection ->
+                    navigation = navigation.push(
+                        Screen.COLLECTION_VIDEOS, authorMid = authorMid, authorName = authorName,
+                        collectionId = collection.id, collectionKind = collection.kind.id,
+                        collectionName = collection.name, collectionCount = collection.count
+                    )
+                })
+            Screen.COLLECTION_VIDEOS -> CollectionVideosScreen(
+                title = navigation.current.collectionName.ifBlank { "合集" },
+                kindLabel = CollectionKind.fromId(navigation.current.collectionKind)?.label.orEmpty(),
+                count = navigation.current.collectionCount,
+                videos = collectionVideos, isLoading = collectionLoading, errorText = collectionError,
+                hasMore = collectionHasMore, onBack = ::back,
+                onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
+                onLoadMore = { loadCollection(navigation.current, collectionPage + 1) },
+                onRetry = { loadCollection(navigation.current) },
+                showCovers = homeDisplayOptions.covers)
             Screen.FOLLOWINGS -> FollowingScreen(
                 items = followingUps, isLoading = followingLoading, errorText = followingError,
                 hasMore = followingHasMore, onBack = ::back,
@@ -948,7 +1040,7 @@ internal fun VideoCard(index: Int, video: VideoItem, showCover: Boolean = false,
             }
             Column(Modifier.weight(1f)) {
                 Text(video.title, color = Ink, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!withCover) {
+                if (!withCover && video.description.isNotBlank()) {
                     Spacer(Modifier.height(7.dp))
                     Text(video.description, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -1146,19 +1238,14 @@ private fun AuthorVideosScreen(
     hasMore: Boolean,
     onLoadMore: () -> Unit,
     showCovers: Boolean,
-    categories: List<VideoCategory>,
-    selectedTid: Int,
-    onSelectCategory: (Int) -> Unit
+    collections: List<AuthorCollection>,
+    collectionsLoading: Boolean,
+    collectionsError: String,
+    onRetryCollections: () -> Unit,
+    onOpenCollection: (AuthorCollection) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
-    var lastCategory by remember { mutableStateOf(selectedTid) }
-    LaunchedEffect(selectedTid) {
-        if (selectedTid != lastCategory) {
-            listState.scrollToItem(0)
-            lastCategory = selectedTid
-        }
-    }
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
@@ -1188,21 +1275,6 @@ private fun AuthorVideosScreen(
                 Icon(Icons.Default.Search, contentDescription = "搜索 UP 主视频", tint = Signal)
             }
         }
-        if (categories.isNotEmpty()) {
-            LazyRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item(key = "all") {
-                    TextButton(onClick = { onSelectCategory(0) }) {
-                        Text("全部", color = if (selectedTid == 0) Signal else Muted, maxLines = 1)
-                    }
-                }
-                items(categories, key = { it.tid }) { category ->
-                    TextButton(onClick = { onSelectCategory(category.tid) }) {
-                        Text(if (category.count > 0) "${category.name} ${category.count}" else category.name,
-                            color = if (selectedTid == category.tid) Signal else Muted, maxLines = 1)
-                    }
-                }
-            }
-        }
         when {
             isLoading && videos.isEmpty() -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -1210,20 +1282,60 @@ private fun AuthorVideosScreen(
                 Text("正在加载 UP 主视频…", color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                if (collections.isNotEmpty()) item(key = "collections") {
+                    Column(Modifier.padding(bottom = 10.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("合集和系列", color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            Text("${collections.size} 个", color = Signal, style = MaterialTheme.typography.labelMedium)
+                        }
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(collections, key = { "${it.kind.id}:${it.id}" }) { collection ->
+                                CollectionCard(collection, showCover = showCovers, onClick = { onOpenCollection(collection) })
+                            }
+                        }
+                    }
+                } else if (collectionsLoading) item(key = "collections_loading") {
+                    Text("正在加载合集和系列…", color = Muted, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                } else if (collectionsError.isNotBlank()) item(key = "collections_error") {
+                    RetryMessage(collectionsError, onRetryCollections)
+                }
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onSearch) }
                 if (videos.isEmpty() && errorText.isBlank()) item {
-                    val emptyText = when {
-                        query.isNotBlank() -> "没有匹配的视频"
-                        selectedTid != 0 -> "该分类下暂无视频"
-                        else -> "暂无视频"
-                    }
-                    Text(emptyText, color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
+                    Text(if (query.isBlank()) "暂无视频" else "没有匹配的视频", color = Muted,
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
                 }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
                     VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionCard(collection: AuthorCollection, showCover: Boolean, onClick: () -> Unit) {
+    val withCover = showCover && collection.cover.isNotBlank()
+    Surface(
+        modifier = Modifier.width(190.dp).clickable(onClick = onClick),
+        color = Panel,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, Line)
+    ) {
+        Column {
+            if (withCover) {
+                VideoCover(collection.cover, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            }
+            Column(Modifier.padding(12.dp)) {
+                Text(collection.kind.label, color = Signal, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(collection.name, color = Ink, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                Text(if (collection.count > 0) "${collection.count} 个视频" else "查看内容",
+                    color = Dim, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -2384,31 +2496,29 @@ internal object BiliApi {
         }
     }
 
-    suspend fun authorVideos(bvid: String, cookie: String, page: Int = 1, keyword: String = "", tid: Int = 0): AuthorVideos = withContext(Dispatchers.IO) {
+    suspend fun authorVideos(bvid: String, cookie: String, page: Int = 1, keyword: String = ""): AuthorVideos = withContext(Dispatchers.IO) {
         val view = videoView(bvid, cookie)
             .optJSONObject("data") ?: error("视频信息暂时不可用")
         val owner = view.optJSONObject("owner")
         val mid = owner?.optLong("mid", 0L) ?: 0L
         if (mid == 0L) error("无法获取 UP 主信息")
-        spaceVideos(mid, owner?.optString("name", "") ?: "", cookie, page, keyword, tid)
+        spaceVideos(mid, owner?.optString("name", "") ?: "", cookie, page, keyword)
     }
 
-    suspend fun authorVideosByMid(mid: Long, name: String, cookie: String, page: Int = 1, keyword: String = "", tid: Int = 0): AuthorVideos = withContext(Dispatchers.IO) {
+    suspend fun authorVideosByMid(mid: Long, name: String, cookie: String, page: Int = 1, keyword: String = ""): AuthorVideos = withContext(Dispatchers.IO) {
         if (mid <= 0L) error("无法获取 UP 主信息")
-        spaceVideos(mid, name, cookie, page, keyword, tid)
+        spaceVideos(mid, name, cookie, page, keyword)
     }
 
-    private fun spaceVideos(mid: Long, name: String, cookie: String, page: Int, keyword: String, tid: Int): AuthorVideos {
+    private fun spaceVideos(mid: Long, name: String, cookie: String, page: Int, keyword: String): AuthorVideos {
         val data = runCatching {
-            requestAuthorVideosWbi(mid, cookie, page, keyword, tid)
+            requestAuthorVideosWbi(mid, cookie, page, keyword)
         }.getOrElse {
-            val tidParam = if (tid > 0) "&tid=$tid" else ""
-            request("https://api.bilibili.com/x/space/arc/search?mid=$mid&pn=$page&ps=30&order=pubdate&keyword=${URLEncoder.encode(keyword, "UTF-8")}$tidParam", cookie)
+            request("https://api.bilibili.com/x/space/arc/search?mid=$mid&pn=$page&ps=30&order=pubdate&keyword=${URLEncoder.encode(keyword, "UTF-8")}", cookie)
         }.optJSONObject("data")
         val list = data?.optJSONObject("list")
-        val categories = parseAuthorCategories(list?.optJSONObject("tlist"))
         val vlist = list?.optJSONArray("vlist")
-            ?: return AuthorVideos(mid, name, emptyList(), false, categories)
+            ?: return AuthorVideos(mid, name, emptyList())
         val videos = buildList {
             for (i in 0 until vlist.length()) {
                 val item = vlist.optJSONObject(i) ?: continue
@@ -2428,10 +2538,10 @@ internal object BiliApi {
             }
         }
         val count = data?.optJSONObject("page")?.optInt("count", 0) ?: 0
-        return AuthorVideos(mid, name, videos, page * 30 < count, categories)
+        return AuthorVideos(mid, name, videos, page * 30 < count)
     }
 
-    private fun requestAuthorVideosWbi(mid: Long, cookie: String, page: Int, keyword: String, tid: Int): JSONObject {
+    private fun requestAuthorVideosWbi(mid: Long, cookie: String, page: Int, keyword: String): JSONObject {
         val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie, allowLoggedOut = true)
             .optJSONObject("data") ?: error("登录信息暂时不可用")
         val wbiImage = nav.optJSONObject("wbi_img") ?: error("WBI 信息不可用")
@@ -2448,9 +2558,88 @@ internal object BiliApi {
             "web_location" to "1550101",
             "wts" to (System.currentTimeMillis() / 1000L).toString()
         )
-        if (tid > 0) params["tid"] = tid.toString()
         val query = WbiSigner.sign(params, imgKey, subKey)
         return request("https://api.bilibili.com/x/space/wbi/arc/search?$query", cookie, "https://space.bilibili.com/$mid/video")
+    }
+
+    suspend fun authorCollections(cookie: String, mid: Long): List<AuthorCollection> = withContext(Dispatchers.IO) {
+        val lists = request(
+            "https://api.bilibili.com/x/polymer/web-space/seasons_series_list?mid=$mid&page_num=1&page_size=20&web_location=333.1387",
+            cookie, "https://space.bilibili.com/$mid/video"
+        ).optJSONObject("data")?.optJSONObject("items_lists") ?: return@withContext emptyList()
+        buildList {
+            addAll(parseCollectionList(lists.optJSONArray("seasons_list"), CollectionKind.SEASON))
+            addAll(parseCollectionList(lists.optJSONArray("series_list"), CollectionKind.SERIES))
+        }
+    }
+
+    private fun parseCollectionList(items: JSONArray?, kind: CollectionKind): List<AuthorCollection> {
+        items ?: return emptyList()
+        return buildList {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val meta = item.optJSONObject("meta") ?: continue
+                val id = if (kind == CollectionKind.SEASON) meta.optLong("season_id", 0L)
+                else meta.optLong("series_id", 0L)
+                if (id <= 0L) continue
+                val name = cleanHtml(meta.optString("name")).trim()
+                    .removePrefix("合集·").removePrefix("系列·").trim()
+                    .ifBlank { "未命名${kind.label}" }
+                val count = meta.optInt("total", 0).takeIf { it > 0 }
+                    ?: (item.optJSONArray("archives")?.length() ?: 0)
+                add(AuthorCollection(
+                    id = id, kind = kind, name = name, count = count,
+                    cover = CoverUrls.normalize(meta.optString("cover")),
+                    description = cleanHtml(meta.optString("description")).trim()
+                ))
+            }
+        }
+    }
+
+    suspend fun seasonArchives(cookie: String, mid: Long, name: String, seasonId: Long, page: Int = 1): CollectionVideos = withContext(Dispatchers.IO) {
+        val current = page.coerceAtLeast(1)
+        val data = request(
+            "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list?mid=$mid&season_id=$seasonId&sort_reverse=false&page_num=$current&page_size=30&web_location=333.1387",
+            cookie, "https://space.bilibili.com/$mid/video"
+        ).optJSONObject("data") ?: return@withContext CollectionVideos(emptyList(), false)
+        val archives = data.optJSONArray("archives") ?: return@withContext CollectionVideos(emptyList(), false)
+        val videos = buildList {
+            for (i in 0 until archives.length()) archiveVideo(archives.optJSONObject(i), name)?.let(::add)
+        }
+        val total = data.optJSONObject("page")?.optInt("total", 0) ?: data.optInt("total", 0)
+        CollectionVideos(videos, current * 30 < total)
+    }
+
+    suspend fun seriesArchives(cookie: String, mid: Long, name: String, seriesId: Long, page: Int = 1): CollectionVideos = withContext(Dispatchers.IO) {
+        val current = page.coerceAtLeast(1)
+        val data = request(
+            "https://api.bilibili.com/x/series/archives?mid=$mid&series_id=$seriesId&only_normal=true&sort=desc&pn=$current&ps=30",
+            cookie, "https://space.bilibili.com/$mid/video"
+        ).optJSONObject("data") ?: return@withContext CollectionVideos(emptyList(), false)
+        val archives = data.optJSONArray("archives") ?: return@withContext CollectionVideos(emptyList(), false)
+        val videos = buildList {
+            for (i in 0 until archives.length()) archiveVideo(archives.optJSONObject(i), name)?.let(::add)
+        }
+        val total = data.optJSONObject("page")?.optInt("total", 0) ?: data.optInt("total", 0)
+        CollectionVideos(videos, current * 30 < total)
+    }
+
+    private fun archiveVideo(item: JSONObject?, author: String): VideoItem? {
+        item ?: return null
+        val bvid = item.optString("bvid")
+        if (bvid.isBlank()) return null
+        val stat = item.optJSONObject("stat")
+        return VideoItem(
+            id = bvid,
+            title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
+            author = item.optJSONObject("owner")?.optString("name").orEmpty().ifBlank { author },
+            description = cleanHtml(item.optString("description")).trim(),
+            duration = formatDuration(item.optIntFlexible("duration")),
+            views = formatCount(stat?.optIntFlexible("view") ?: 0),
+            date = formatRelativeDate(item.optLong("pubdate", item.optLong("ctime", 0L))),
+            tag = "视频",
+            cover = coverUrl(item)
+        )
     }
 
     suspend fun followings(cookie: String, mid: Long, page: Int = 1): FollowingPage = withContext(Dispatchers.IO) {
