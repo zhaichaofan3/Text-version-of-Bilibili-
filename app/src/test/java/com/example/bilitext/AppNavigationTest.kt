@@ -74,4 +74,21 @@ class AppNavigationTest {
         assertEquals(Screen.AUTHOR_VIDEOS, stack.back().current.screen)
         assertEquals(Screen.FOLLOWINGS, stack.back().back().current.screen)
     }
+
+    @Test fun historyEntryKeepsResumePageAndPosition() {
+        val stack = AppNavigation().root(Screen.PROFILE)
+            .push(Screen.HISTORY)
+            .push(Screen.DETAIL, first, startPage = 2, startPositionMs = 90_000L)
+        assertEquals(Screen.DETAIL, stack.current.screen)
+        assertEquals(2, stack.current.startPage)
+        assertEquals(90_000L, stack.current.startPositionMs)
+        assertEquals(Screen.HISTORY, stack.back().current.screen)
+        assertEquals(Screen.PROFILE, stack.back().back().current.screen)
+    }
+
+    @Test fun defaultDetailEntryStartsFromBeginning() {
+        val entry = AppNavigation().push(Screen.DETAIL, first).current
+        assertEquals(1, entry.startPage)
+        assertEquals(0L, entry.startPositionMs)
+    }
 }

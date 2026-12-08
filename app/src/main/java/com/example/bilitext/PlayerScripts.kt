@@ -1,5 +1,17 @@
 package com.example.bilitext
 
+/** 将 B 站 view 接口的尺寸换算为显示宽高比；rotate 为 90/270 时交换宽高。 */
+internal fun videoAspectRatio(width: Int, height: Int, rotate: Int = 0): Float? {
+    if (width <= 0 || height <= 0) return null
+    val displayWidth = if (rotate % 180 == 0) width else height
+    val displayHeight = if (rotate % 180 == 0) height else width
+    if (displayWidth <= 0 || displayHeight <= 0) return null
+    return displayWidth.toFloat() / displayHeight.toFloat()
+}
+
+/** 竖向视频使用窄而高的播放区域，宽高比接近 1 时仍按横屏处理。 */
+internal fun isPortraitAspect(aspect: Float?): Boolean = aspect != null && aspect < 0.95f
+
 internal object PlayerScripts {
     fun settings(rate: Float, danmaku: Boolean, subtitles: Boolean, opacity: Float, positionMs: Long, autoplay: Boolean): String = """
         (function(){
@@ -80,15 +92,19 @@ internal object PlayerScripts {
         })();
     """.trimIndent()
 
-    val layout = """
+    fun layout(aspect: Float? = null): String {
+        val heightVw = String.format(java.util.Locale.US, "%.2f",
+            if (aspect != null) 100f / aspect.coerceIn(0.4f, 2.5f) else 56.25f)
+        return """
         (function(){
             var video=document.querySelector('video');
             if(!video)return;
-            if(!document.getElementById('biliTextLayoutFix')){
-                var style=document.createElement('style');style.id='biliTextLayoutFix';
-                style.textContent='html,body{width:100%!important;height:56.25vw!important;min-height:200px!important;margin:0!important;overflow:hidden!important}.gsl-wrap,.gsl-area{width:100%!important;height:100%!important;min-height:200px!important}video{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important}';
+            var style=document.getElementById('biliTextLayoutFix');
+            if(!style){
+                style=document.createElement('style');style.id='biliTextLayoutFix';
                 (document.head||document.documentElement).appendChild(style);
             }
+            style.textContent='html,body{width:100%!important;height:${heightVw}vw!important;min-height:200px!important;margin:0!important;overflow:hidden!important}.gsl-wrap,.gsl-area{width:100%!important;height:100%!important;min-height:200px!important}video{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important}';
             if(!video.__biliTextPlayBound){
                 video.__biliTextPlayBound=true;
                 video.addEventListener('play',function(){video.__biliTextStarted=true;});
@@ -96,4 +112,5 @@ internal object PlayerScripts {
             if(window.__biliTextPrefs&&window.__biliTextPrefs.autoplay&&!video.__biliTextStarted)video.play().catch(function(){});
         })();
     """.trimIndent()
+    }
 }

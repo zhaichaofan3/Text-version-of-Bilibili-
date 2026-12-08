@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Login
@@ -176,7 +178,8 @@ internal data class VideoPage(
     val page: Int,
     val title: String,
     val duration: String,
-    val cid: Long
+    val cid: Long,
+    val aspectRatio: Float? = null
 )
 
 internal data class FavoriteFolder(val id: Long, val title: String, val selected: Boolean = false)
@@ -357,6 +360,12 @@ private fun BiliTextApp(
     var libraryFolders by remember { mutableStateOf(emptyList<FavoriteFolder>()) }
     var libraryFolderId by remember { mutableStateOf(0L) }
     var libraryJob by remember { mutableStateOf<Job?>(null) }
+    var historyEntries by remember { mutableStateOf(emptyList<HistoryEntry>()) }
+    var historyLoading by remember { mutableStateOf(false) }
+    var historyError by remember { mutableStateOf("") }
+    var historyHasMore by remember { mutableStateOf(false) }
+    var historyCursor by remember { mutableStateOf(0L to 0L) }
+    var historyJob by remember { mutableStateOf<Job?>(null) }
     var authorVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var authorName by remember { mutableStateOf("") }
     var authorQuery by rememberSaveable { mutableStateOf("") }
@@ -527,6 +536,34 @@ private fun BiliTextApp(
     fun openLibrary(target: Screen) {
         navigation = navigation.push(target)
         loadLibrary(target)
+    }
+    fun loadHistory(nextPage: Boolean = false) {
+        historyJob?.cancel()
+        val requestCookie = cookie
+        if (!nextPage) {
+            historyEntries = emptyList()
+            historyCursor = 0L to 0L
+            historyHasMore = false
+        }
+        historyLoading = true
+        historyError = ""
+        val cursor = historyCursor
+        historyJob = scope.launch {
+            runCatching { BiliApi.history(requestCookie, cursor.first, cursor.second) }
+                .rethrowCancellation()
+                .onSuccess { page ->
+                    if (cookie != requestCookie) return@onSuccess
+                    historyEntries = if (nextPage) {
+                        (historyEntries + page.items).distinctBy { "${it.video.id}:${it.page}" }
+                    } else page.items
+                    historyCursor = page.cursorMax to page.cursorViewAt
+                    historyHasMore = page.hasMore
+                    if (historyEntries.isEmpty()) historyError = tr("这里暂时没有内容")
+                }.onFailure {
+                    if (cookie == requestCookie) historyError = it.message ?: tr("加载失败，请重试")
+                }
+            if (cookie == requestCookie) historyLoading = false
+        }
     }
     fun loadRecommendations(refresh: Boolean = false) {
         recommendJob?.cancel()
@@ -727,6 +764,7 @@ private fun BiliTextApp(
             }
             Screen.FAVORITES, Screen.WATCH_LATER ->
                 if (libraryTarget != screen || (!libraryLoading && libraryVideos.isEmpty())) loadLibrary(screen)
+            Screen.HISTORY -> loadHistory()
             Screen.FOLLOWINGS, Screen.RECOMMEND_SELECTION ->
                 if (!followingLoaded && !followingLoading) loadFollowings()
             else -> Unit
@@ -761,6 +799,7 @@ private fun BiliTextApp(
         searchJob?.cancel()
         profileJob?.cancel()
         libraryJob?.cancel()
+        historyJob?.cancel()
         authorJob?.cancel()
         authorCollectionsJob?.cancel()
         collectionJob?.cancel()
@@ -780,6 +819,11 @@ private fun BiliTextApp(
         libraryFolders = emptyList()
         libraryFolderId = 0L
         libraryTarget = null
+        historyEntries = emptyList()
+        historyError = ""
+        historyLoading = false
+        historyHasMore = false
+        historyCursor = 0L to 0L
         authorVideos = emptyList()
         authorLoadedKey = ""
         authorMid = 0L
@@ -860,6 +904,19 @@ private fun BiliTextApp(
                 onSelectFolder = { loadLibrary(screen, folderId = it) },
                 hasMore = libraryHasMore, onLoadMore = { loadLibrary(screen, libraryPage + 1) },
                 onRetry = { loadLibrary(screen) }, showCovers = homeDisplayOptions.covers)
+            Screen.HISTORY -> HistoryScreen(
+                items = historyEntries, isLoading = historyLoading, errorText = historyError,
+                hasMore = historyHasMore, showCovers = homeDisplayOptions.covers,
+                onBack = ::back,
+                onOpenEntry = { entry ->
+                    navigation = navigation.push(
+                        Screen.DETAIL, entry.video,
+                        startPage = entry.page,
+                        startPositionMs = if (entry.finished) 0L else entry.progressSeconds * 1000L
+                    )
+                },
+                onLoadMore = { loadHistory(nextPage = true) },
+                onRetry = { loadHistory() })
             Screen.AUTHOR_VIDEOS -> AuthorVideosScreen(
                 title = authorName.ifBlank { tr("UP 主视频") }, videos = authorVideos,
                 isLoading = authorLoading, errorText = authorError, onBack = ::back,
@@ -947,6 +1004,8 @@ private fun BiliTextApp(
             Screen.DETAIL -> navigation.current.video?.let { video ->
                 DetailScreen(video = video, cookie = cookie, onBack = ::back,
                     audioResume = audioResume[navigation.current.key],
+                    startPage = navigation.current.startPage,
+                    startPositionMs = navigation.current.startPositionMs,
                     onPlayInBackground = { page, position, rate -> playInBackground(video, page, position, rate) },
                     autoBackgroundAudio = autoBackgroundAudio,
                     onAutoPlayInBackground = { page, position, rate, pages ->
@@ -990,6 +1049,7 @@ private fun BiliTextApp(
                 onOpenSettings = { navigation = navigation.push(Screen.SETTINGS) },
                 onOpenDownloads = { navigation = navigation.push(Screen.DOWNLOADS) },
                 onOpenFollowings = { navigation = navigation.push(Screen.FOLLOWINGS) },
+                onOpenHistory = { navigation = navigation.push(Screen.HISTORY) },
                 playingVideo = playingVideo, audioPlaying = audioPlaying,
                 onOpenAudio = { navigation = navigation.push(Screen.AUDIO_PLAYER, playingVideo) },
                 onToggleAudio = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } })
@@ -1035,6 +1095,7 @@ private fun AppScaffold(
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenFollowings: () -> Unit,
+    onOpenHistory: () -> Unit,
     playingVideo: VideoItem?,
     audioPlaying: Boolean,
     onOpenAudio: () -> Unit,
@@ -1090,7 +1151,8 @@ private fun AppScaffold(
                     onOpenLibrary = onOpenLibrary,
                     onOpenSettings = onOpenSettings,
                     onOpenDownloads = onOpenDownloads,
-                    onOpenFollowings = onOpenFollowings
+                    onOpenFollowings = onOpenFollowings,
+                    onOpenHistory = onOpenHistory
                 )
                 else -> Unit
             }
@@ -1497,7 +1559,8 @@ private fun ProfileScreen(
     onOpenLibrary: (Screen) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
-    onOpenFollowings: () -> Unit
+    onOpenFollowings: () -> Unit,
+    onOpenHistory: () -> Unit
 ) {
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize()) {
@@ -1556,6 +1619,7 @@ private fun ProfileScreen(
                     Text(tr("我的空间"), color = Ink, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(10.dp))
                     ProfileAction(tr("我的关注"), tr("查看关注的 UP 主和他们的投稿分类"), Icons.Default.Person, onOpenFollowings)
+                    ProfileAction(tr("观看历史"), tr("继续上次没看完的视频"), Icons.Default.History, onOpenHistory)
                     ProfileAction(tr("收藏的视频"), tr("在这里继续阅读标题"), Icons.Default.BookmarkBorder) { onOpenLibrary(Screen.FAVORITES) }
                     ProfileAction(tr("稍后再看"), tr("保留想看的内容"), Icons.Default.PlayArrow) { onOpenLibrary(Screen.WATCH_LATER) }
                     ProfileAction(tr("下载缓存"), tr("离线播放视频或音频"), Icons.Default.Download, onOpenDownloads)
@@ -1741,11 +1805,13 @@ private fun DetailScreen(
     onOpenDownloads: () -> Unit,
     continueVideoInBackground: Boolean,
     isAudioLoading: Boolean,
-    audioStatus: String
+    audioStatus: String,
+    startPage: Int = 1,
+    startPositionMs: Long = 0L
 ) {
     var bookmarked by rememberSaveable(video.id) { mutableStateOf(false) }
     var pages by remember(video.id) { mutableStateOf(emptyList<VideoPage>()) }
-    var selectedPage by rememberSaveable(video.id) { mutableStateOf(1) }
+    var selectedPage by rememberSaveable(video.id) { mutableStateOf(startPage.coerceAtLeast(1)) }
     var comments by remember(video.id) { mutableStateOf(emptyList<VideoComment>()) }
     var commentsLoading by remember(video.id) { mutableStateOf(true) }
     var commentsError by remember(video.id) { mutableStateOf("") }
@@ -1762,7 +1828,7 @@ private fun DetailScreen(
     VideoBackgroundHandoff(playerView, autoBackgroundAudio, selectedPage, pages) { position, rate ->
         onAutoPlayInBackground(selectedPage, position, rate, pages)
     }
-    var resumePosition by rememberSaveable(video.id) { mutableStateOf(0L) }
+    var resumePosition by rememberSaveable(video.id) { mutableStateOf(startPositionMs.coerceAtLeast(0L)) }
     var autoplay by rememberSaveable(video.id) { mutableStateOf(true) }
     var showFavorites by remember { mutableStateOf(false) }
     var favoriteSelection by remember { mutableStateOf<FavoriteSelection?>(null) }
@@ -1828,8 +1894,10 @@ private fun DetailScreen(
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(video.author, color = Signal, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).clickable(onClick = onOpenAuthor), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.width(12.dp))
-                        Text(tr("%s 播放", video.views), color = Dim, style = MaterialTheme.typography.bodyMedium)
+                        if (video.views.isNotBlank()) {
+                            Spacer(Modifier.width(12.dp))
+                            Text(tr("%s 播放", video.views), color = Dim, style = MaterialTheme.typography.bodyMedium)
+                        }
                         Spacer(Modifier.width(12.dp))
                         Text(video.date, color = Dim, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -1867,6 +1935,7 @@ private fun DetailScreen(
                         danmakuOpacity = danmakuOpacity,
                         initialPositionMs = resumePosition,
                         autoplay = autoplay,
+                        aspectRatio = pages.firstOrNull { it.page == selectedPage }?.aspectRatio,
                         onPlayerReady = { playerView = it }
                     )
                     Spacer(Modifier.height(10.dp))
@@ -2291,8 +2360,11 @@ private fun OfficialVideoPlayer(
     danmakuOpacity: Float = 1f,
     initialPositionMs: Long = 0L,
     autoplay: Boolean = true,
+    aspectRatio: Float? = null,
     onPlayerReady: (WebView?) -> Unit
 ) {
+    val portrait = isPortraitAspect(aspectRatio)
+    val playerHeight = if (portrait) 420.dp else 232.dp
     val playerUrl = remember(video.id, pageNumber, quality, autoplay) {
         val qualityParam = if (quality > 0) "&quality=$quality" else ""
         "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$pageNumber&p=$pageNumber$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=${if (autoplay) 1 else 0}"
@@ -2305,9 +2377,14 @@ private fun OfficialVideoPlayer(
     var playerError by remember(playerUrl) { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
     val settingsScript by rememberUpdatedState(PlayerScripts.settings(playbackRate, danmakuEnabled, subtitlesEnabled, danmakuOpacity, initialPositionMs, autoplay))
+    val layoutScript by rememberUpdatedState(PlayerScripts.layout(aspectRatio))
+    val forceLandscapeState = rememberUpdatedState(!portrait)
     BackHandler(enabled = isFullscreen) { chromeClient?.hideCustomView() }
     LaunchedEffect(webViewRef, settingsScript) {
         webViewRef?.takeUnless { it.released }?.evaluateJavascript(settingsScript, null)
+    }
+    LaunchedEffect(webViewRef, layoutScript) {
+        webViewRef?.takeUnless { it.released }?.evaluateJavascript(layoutScript, null)
     }
     DisposableEffect(lifecycleOwner, webViewRef, continueVideoInBackground) {
         val view = webViewRef
@@ -2329,47 +2406,59 @@ private fun OfficialVideoPlayer(
             RetryMessage(playerError) { playerError = ""; reload++ }
         }
     } else key(playerUrl, reload) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().height(232.dp).background(Color.Black),
-            factory = { viewContext ->
-                installBilibiliCookies(cookie)
-                SafeWebView(viewContext).apply {
-                    webViewRef = this
-                    onPlayerReady(this)
-                    setBackgroundColor(AndroidColor.BLACK)
-                    setLayerType(View.LAYER_TYPE_NONE, null)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.userAgentString = BROWSER_USER_AGENT
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
-                    webViewClient = BiliPlayerWebViewClient({ settingsScript }) { message ->
+        Box(
+            modifier = Modifier.fillMaxWidth().height(playerHeight).background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                modifier = if (portrait) {
+                    Modifier.fillMaxHeight().aspectRatio((aspectRatio ?: 0.5625f).coerceIn(0.4f, 1f))
+                } else Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    installBilibiliCookies(cookie)
+                    SafeWebView(viewContext).apply {
+                        webViewRef = this
+                        onPlayerReady(this)
+                        setBackgroundColor(AndroidColor.BLACK)
+                        setLayerType(View.LAYER_TYPE_NONE, null)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.userAgentString = BROWSER_USER_AGENT
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                        webViewClient = BiliPlayerWebViewClient({ settingsScript }, { layoutScript }) { message ->
+                            chromeClient?.dispose()
+                            playerError = message
+                        }
+                        OfficialPlayerChromeClient(viewContext, forceLandscape = { forceLandscapeState.value }) { isFullscreen = it }.also {
+                            chromeClient = it
+                            webChromeClient = it
+                        }
+                        loadUrl(playerUrl)
+                    }
+                },
+                update = {
+                    if (!it.released) {
+                        it.evaluateJavascript(settingsScript, null)
+                        it.evaluateJavascript(layoutScript, null)
+                    }
+                },
+                onRelease = { view ->
+                    if (!view.released) (view.webChromeClient as? OfficialPlayerChromeClient)?.dispose()
+                    if (webViewRef === view) {
                         chromeClient?.dispose()
-                        playerError = message
+                        chromeClient = null
+                        webViewRef = null
+                        onPlayerReady(null)
                     }
-                    OfficialPlayerChromeClient(viewContext) { isFullscreen = it }.also {
-                        chromeClient = it
-                        webChromeClient = it
-                    }
-                    loadUrl(playerUrl)
+                    view.release()
                 }
-            },
-            update = { if (!it.released) it.evaluateJavascript(settingsScript, null) },
-            onRelease = { view ->
-                if (!view.released) (view.webChromeClient as? OfficialPlayerChromeClient)?.dispose()
-                if (webViewRef === view) {
-                    chromeClient?.dispose()
-                    chromeClient = null
-                    webViewRef = null
-                    onPlayerReady(null)
-                }
-                view.release()
-            }
-        )
+            )
+        }
     }
 }
 
@@ -2392,6 +2481,7 @@ private class SafeWebView(context: Context) : WebView(context) {
 
 private class OfficialPlayerChromeClient(
     private val context: Context,
+    private val forceLandscape: () -> Boolean,
     private val onFullscreenChanged: (Boolean) -> Unit
 ) : WebChromeClient() {
     private var customView: View? = null
@@ -2415,7 +2505,8 @@ private class OfficialPlayerChromeClient(
         val decor = activity.window.decorView as FrameLayout
         previousSystemUiVisibility = decor.systemUiVisibility
         previousOrientation = activity.requestedOrientation
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        activity.requestedOrientation = if (forceLandscape()) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         decor.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         view.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or
@@ -2453,17 +2544,19 @@ private class OfficialPlayerChromeClient(
 /** Leaves signed media requests and byte ranges with Chromium. */
 private class BiliPlayerWebViewClient(
     private val settingsScript: () -> String,
+    private val layoutScript: () -> String,
     onFailure: (String) -> Unit
 ) : StableWebViewClient(onFailure) {
     override fun onPageFinished(view: WebView?, url: String?) {
         val player = view as? SafeWebView ?: return
         if (player.released || url == "about:blank") return
         player.evaluateJavascript(PlayerScripts.gestures, null)
+        player.evaluateJavascript(layoutScript(), null)
         player.evaluateJavascript(settingsScript(), null)
         listOf(500L, 1_500L, 5_000L).forEach { delayMs ->
             player.postDelayed({
                 if (!player.released) {
-                    player.evaluateJavascript(PlayerScripts.layout, null)
+                    player.evaluateJavascript(layoutScript(), null)
                     player.evaluateJavascript(settingsScript(), null)
                 }
             }, delayMs)
@@ -2919,15 +3012,20 @@ internal object BiliApi {
         val data = videoView(bvid, cookie)
             .optJSONObject("data") ?: return@withContext emptyList()
         val pageItems = data.optJSONArray("pages") ?: return@withContext emptyList()
+        val defaultDimension = data.optJSONObject("dimension")
         buildList {
             for (i in 0 until pageItems.length()) {
                 val item = pageItems.optJSONObject(i) ?: continue
                 val page = item.optInt("page", i + 1).coerceAtLeast(1)
+                val dimension = item.optJSONObject("dimension") ?: defaultDimension
                 add(VideoPage(
                     page = page,
                     title = cleanHtml(item.optString("part")).ifBlank { trOffMain("第%d集", page) },
                     duration = formatDuration(item.optIntFlexible("duration")),
-                    cid = item.optLong("cid")
+                    cid = item.optLong("cid"),
+                    aspectRatio = dimension?.let {
+                        videoAspectRatio(it.optInt("width", 0), it.optInt("height", 0), it.optInt("rotate", 0))
+                    }
                 ))
             }
         }
@@ -2986,6 +3084,53 @@ internal object BiliApi {
         val items = request("https://api.bilibili.com/x/v2/history/toview", cookie)
             .optJSONObject("data")?.optJSONArray("list") ?: return@withContext emptyList()
         buildList { for (i in 0 until items.length()) mediaToVideo(items.optJSONObject(i))?.let(::add) }
+    }
+
+    /** 读取账号观看历史；max/viewAt 为上一页返回的 cursor，第一页传 0。 */
+    suspend fun history(cookie: String, max: Long = 0L, viewAt: Long = 0L): HistoryPage = withContext(Dispatchers.IO) {
+        val data = request(
+            "https://api.bilibili.com/x/web-interface/history/cursor?max=$max&view_at=$viewAt&business=archive&ps=30",
+            cookie, "https://www.bilibili.com/account/history"
+        ).optJSONObject("data") ?: error(trOffMain("观看历史加载失败，请重试"))
+        val cursor = data.optJSONObject("cursor")
+        val list = data.optJSONArray("list") ?: JSONArray()
+        val entries = buildList {
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                val record = item.optJSONObject("history") ?: continue
+                val bvid = record.optString("bvid")
+                if (bvid.isBlank()) continue
+                val duration = item.optIntFlexible("duration").coerceAtLeast(0)
+                val progress = item.optIntFlexible("progress").coerceAtLeast(0)
+                val viewedAt = item.optLong("view_at", 0L)
+                add(HistoryEntry(
+                    video = VideoItem(
+                        id = bvid,
+                        title = cleanHtml(item.optString("title")).ifBlank { trOffMain("无标题视频") },
+                        author = item.optString("author_name").ifBlank { trOffMain("未知 UP 主") },
+                        description = "",
+                        duration = formatDuration(duration),
+                        views = "",
+                        date = formatRelativeDate(viewedAt),
+                        tag = trOffMain("视频"),
+                        cover = coverUrl(item)
+                    ),
+                    page = record.optInt("page", 1).coerceAtLeast(1),
+                    totalPages = item.optInt("videos", 1).coerceAtLeast(1),
+                    progressSeconds = progress,
+                    durationSeconds = duration,
+                    viewedAt = viewedAt,
+                    finished = item.optInt("is_finish", 0) == 1 ||
+                        (duration > 0 && progress >= duration - 5)
+                ))
+            }
+        }
+        HistoryPage(
+            items = entries,
+            cursorMax = cursor?.optLong("max", 0L) ?: 0L,
+            cursorViewAt = cursor?.optLong("view_at", 0L) ?: 0L,
+            hasMore = list.length() >= 30
+        )
     }
 
     private fun mediaToVideo(item: JSONObject?): VideoItem? {
@@ -3173,7 +3318,7 @@ private fun formatCount(value: Int): String {
     }
 }
 
-private fun formatDuration(seconds: Int): String {
+internal fun formatDuration(seconds: Int): String {
     if (seconds <= 0) return "--:--"
     val minutes = seconds / 60
     val remaining = seconds % 60
@@ -3186,7 +3331,7 @@ private fun formatMillis(value: Long): String {
     return String.format(Locale.CHINA, "%d:%02d", totalSeconds / 60L, totalSeconds % 60L)
 }
 
-private fun formatRelativeDate(timestamp: Long): String {
+internal fun formatRelativeDate(timestamp: Long): String {
     if (timestamp <= 0L) return trOffMain("最新")
     val elapsed = (System.currentTimeMillis() / 1000L - timestamp).coerceAtLeast(0L)
     return when {

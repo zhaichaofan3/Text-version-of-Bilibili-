@@ -9,12 +9,13 @@
 - 首页推荐可选择“综合推荐”“只看关注”或“指定 UP”；指定模式可在关注列表中多选 UP 主（最多 20 个）
 - UP 主视频页右上角可请求添加到桌面，快捷方式直接打开该 UP 主的应用内主页
 - 设置可开启视频封面，封面使用内存和磁盘缓存，不随源码打包图片
-- 视频详情支持官方播放器、全屏、横屏、弹幕、清晰度、倍速和多分集切换
+- 视频详情支持官方播放器、全屏、弹幕、清晰度、倍速和多分集切换；横向视频全屏为横屏，竖向视频使用竖向播放区域和竖屏全屏
 - 播放器设置支持 360P 到 1080P 画质档位、0.5x 到 2x 倍速、字幕开关和弹幕透明度
 - 视频画面支持双击快进/快退 10 秒，长按临时 2 倍速，松手恢复当前倍速
 - 评论从 B 站接口加载
 - 点击 UP 主查看其视频，支持接口搜索和分页
 - 个人页“我的关注”可浏览关注的 UP 主；进入某位 UP 后可查看其“合集和系列”，并进入合集查看其中的视频
+- 个人页“观看历史”读取账号观看记录，显示观看进度和最近观看时间，点击从上次进度续播，支持分页加载
 - 个人资料、收藏夹选择与分页、稍后再看；详情页可选择收藏夹并保存收藏
 - Media3 后台听视频，支持通知栏、锁屏、播放控制、0.5～2 倍速、单曲循环、列表循环和定时关闭
 - 音频循环菜单支持区间循环，可输入 `50:33–60:44` 等起止时间，或用当前位置设置起点／终点，支持后台与离线播放
@@ -87,6 +88,14 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 关注列表需要账号登录；如果账号在哔哩哔哩隐私设置中隐藏了关注列表，接口可能返回错误或空列表，页面会给出提示。合集和系列加载失败时会在 UP 主页面显示重试入口；没有合集和系列时该区域自动隐藏。
 
+## 观看历史与竖屏视频
+
+在“个人 → 观看历史”查看当前账号的哔哩哔哩观看记录。列表按最近观看时间排序，显示标题、UP 主、所属分集、观看进度和最近观看时间；点击记录进入详情并从上次看到的位置继续播放，已看完的视频从头播放。向下滚动可分页加载更多记录，加载失败时可重试。
+
+观看历史来自账号接口，需要登录；记录的内容、进度和分页由哔哩哔哩服务返回，接口字段调整后可能需要同步更新。
+
+视频详情会根据视频尺寸适配播放区域。竖向视频使用居中的窄高画面，页面布局和播放器比例同步调整；进入全屏时保持竖屏方向，横向视频仍使用横屏。多分集视频切换分集后会按当前分集重新适配，宽高比接近 1:1 的视频按横向播放器处理。
+
 统计保存在本机，从此版本开始累计，不回填历史记录，也不按账号分开。应用时长仅计算前台停留；听音频时长计算实际播放，包含后台及离线播放，暂停和缓冲不计入。分类按前台实际观看视频的时间排序，使用接口返回的分类，分类未知时暂不参与排序。倍速、拖动和循环不会增加虚假的使用时长。
 
 音频播放页的倍速按钮提供 0.5、0.75、1、1.25、1.5、1.75 和 2 倍速，立即应用并随播放队列保存。
@@ -138,6 +147,7 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/UsageStatsStore.kt`：本机使用与收听统计
 - `app/src/main/java/com/example/bilitext/UsageDashboard.kt`：搜索首屏概览与稍后再看预览
 - `app/src/main/java/com/example/bilitext/FollowingScreen.kt`：关注列表与 UP 主条目
+- `app/src/main/java/com/example/bilitext/HistoryScreen.kt`：观看历史列表、观看进度与续播入口
 - `app/src/main/java/com/example/bilitext/AuthorCollections.kt`：合集和系列的数据模型
 - `app/src/main/java/com/example/bilitext/CollectionScreen.kt`：合集和系列的内容页
 - `app/src/main/java/com/example/bilitext/RecommendationFeed.kt`：首页推荐视频列表与换一批
@@ -163,7 +173,7 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/LoginWebScreen.kt`：保留页面状态的登录界面、加载及异常恢复
 - `app/src/main/java/com/example/bilitext/LoginPolicy.kt`：登录导航、会话识别、验证限流及跳转保护
 - `app/src/main/java/com/example/bilitext/LoginSessionValidator.kt`：登录会话有效性校验
-- `app/src/main/java/com/example/bilitext/PlayerScripts.kt`：播放器设置与手势
+- `app/src/main/java/com/example/bilitext/PlayerScripts.kt`：播放器设置、手势与横竖屏画面比例
 - `app/src/main/java/com/example/bilitext/PlaybackPolicy.kt`：媒体地址校验
 - `app/src/main/java/com/example/bilitext/WbiSigner.kt`：WBI 接口签名
 - `app/src/test/`：导航、媒体地址与签名单元测试

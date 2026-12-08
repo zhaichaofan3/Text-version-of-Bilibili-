@@ -233,5 +233,13 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "清新绿色" to "Fresh green",
     "柔和紫色" to "Soft purple",
     "系列" to "Series",
-    "自动" to "Auto"
+    "自动" to "Auto",
+    // 观看历史
+    "观看历史" to "Watch history",
+    "继续上次没看完的视频" to "Pick up where you left off",
+    "已看完" to "Finished",
+    "尚未开始" to "Not started",
+    "已看 %s / %s" to "Watched %s / %s",
+    "已看 %s" to "Watched %s",
+    "观看历史加载失败，请重试" to "Failed to load watch history. Try again."
 )
