@@ -101,6 +101,13 @@ internal class UsageStatsStore private constructor(private val application: Appl
 
 internal fun usageDuration(milliseconds: Long): String {
     val seconds = milliseconds.coerceAtLeast(0L) / 1000
+    if (currentUiLanguage() == AppLanguage.ENGLISH) {
+        return when {
+            seconds >= 3600 -> "${seconds / 3600}h ${seconds / 60 % 60}m"
+            seconds >= 60 -> "${seconds / 60}m ${seconds % 60}s"
+            else -> "${seconds}s"
+        }
+    }
     return when {
         seconds >= 3600 -> "${seconds / 3600} 小时 ${seconds / 60 % 60} 分钟"
         seconds >= 60 -> "${seconds / 60} 分钟 ${seconds % 60} 秒"

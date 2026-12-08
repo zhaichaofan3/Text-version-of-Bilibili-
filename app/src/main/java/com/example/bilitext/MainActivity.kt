@@ -251,6 +251,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        initAppLanguage(this)
         // 组件状态查询走后台线程，避免启动阶段阻塞主线程。
         val savedLauncherIcon = loadLauncherIconStyle(this)
         Thread { applyLauncherIcon(applicationContext, savedLauncherIcon) }.start()
@@ -459,7 +460,7 @@ private fun BiliTextApp(
         profileJob = scope.launch {
             runCatching { BiliApi.profile(requestCookie) }.rethrowCancellation()
                 .onSuccess { if (cookie == requestCookie) profile = it }
-                .onFailure { if (cookie == requestCookie) profileError = it.message ?: "资料加载失败" }
+                .onFailure { if (cookie == requestCookie) profileError = it.message ?: tr("资料加载失败") }
         }
     }
     fun search(query: String, page: Int = 1, navigate: Boolean = true) {
@@ -485,10 +486,10 @@ private fun BiliTextApp(
                     videos = if (page == 1) it else (videos + it).distinctBy { item -> item.id }
                     searchPage = page
                     searchHasMore = it.size >= 20
-                    if (videos.isEmpty()) errorText = "没有找到相关内容"
+                    if (videos.isEmpty()) errorText = tr("没有找到相关内容")
                 }.onFailure {
                     if (page == 1) videos = emptyList()
-                    errorText = it.message ?: "加载失败，请重试"
+                    errorText = it.message ?: tr("加载失败，请重试")
                 }
             isLoading = false
             searchLoadingMore = false
@@ -518,8 +519,8 @@ private fun BiliTextApp(
                 libraryVideos = if (page == 1) it.items else (libraryVideos + it.items).distinctBy { item -> item.id }
                 libraryHasMore = it.hasMore
                 libraryPage = page
-                if (libraryVideos.isEmpty()) libraryError = "这里暂时没有内容"
-            }.onFailure { libraryError = it.message ?: "加载失败，请重试" }
+                if (libraryVideos.isEmpty()) libraryError = tr("这里暂时没有内容")
+            }.onFailure { libraryError = it.message ?: tr("加载失败，请重试") }
             libraryLoading = false
         }
     }
@@ -538,7 +539,7 @@ private fun BiliTextApp(
             try {
                 val items = when (source) {
                     RecommendationSource.FOLLOWING -> {
-                        if (requestCookie.isBlank()) error("登录后才能查看关注动态")
+                        if (requestCookie.isBlank()) error(tr("登录后才能查看关注动态"))
                         val page = BiliApi.followingFeed(requestCookie, if (refresh) followingFeedOffset else "")
                         if (cookie == requestCookie) followingFeedOffset = page.nextOffset
                         page.items
@@ -555,7 +556,7 @@ private fun BiliTextApp(
                             }
                             val feeds = results.mapNotNull { it.getOrNull() }
                             if (feeds.isEmpty()) {
-                                throw results.firstNotNullOfOrNull { it.exceptionOrNull() } ?: error("指定 UP 暂时没有视频")
+                                throw results.firstNotNullOfOrNull { it.exceptionOrNull() } ?: error(tr("指定 UP 暂时没有视频"))
                             }
                             if (cookie == requestCookie) selectedFeedPage = nextPage
                             mergeRecommendationVideos(feeds.map { it.videos })
@@ -572,7 +573,7 @@ private fun BiliTextApp(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (cookie == requestCookie) recommendError = error.message ?: "推荐加载失败，请重试"
+                if (cookie == requestCookie) recommendError = error.message ?: tr("推荐加载失败，请重试")
             } finally {
                 if (cookie == requestCookie) recommendLoading = false
             }
@@ -590,7 +591,7 @@ private fun BiliTextApp(
         authorCollectionsJob = scope.launch {
             runCatching { BiliApi.authorCollections(requestCookie, mid) }.rethrowCancellation()
                 .onSuccess { if (authorCollectionsMid == mid) authorCollections = it }
-                .onFailure { if (authorCollectionsMid == mid) authorCollectionsError = "合集和系列暂时无法加载" }
+                .onFailure { if (authorCollectionsMid == mid) authorCollectionsError = tr("合集和系列暂时无法加载") }
             if (authorCollectionsMid == mid) authorCollectionsLoading = false
         }
     }
@@ -618,7 +619,7 @@ private fun BiliTextApp(
                 if (entry.authorMid > 0L) {
                     BiliApi.authorVideosByMid(entry.authorMid, fallbackName, requestCookie, page, cleanQuery)
                 } else {
-                    BiliApi.authorVideos(entry.video?.id ?: error("无法获取视频信息"), requestCookie, page, cleanQuery)
+                    BiliApi.authorVideos(entry.video?.id ?: error(tr("无法获取视频信息")), requestCookie, page, cleanQuery)
                 }
             }.rethrowCancellation()
                 .onSuccess {
@@ -629,8 +630,8 @@ private fun BiliTextApp(
                     authorLoadedKey = entry.authorTargetKey()
                     authorMid = it.mid
                     if (page == 1) loadAuthorCollections(it.mid)
-                    if (authorVideos.isEmpty() && cleanQuery.isNotBlank()) authorError = "没有匹配的视频"
-                }.onFailure { authorError = it.message ?: "加载失败，请重试" }
+                    if (authorVideos.isEmpty() && cleanQuery.isNotBlank()) authorError = tr("没有匹配的视频")
+                }.onFailure { authorError = it.message ?: tr("加载失败，请重试") }
             authorLoading = false
         }
     }
@@ -660,7 +661,7 @@ private fun BiliTextApp(
                     collectionPage = page
                     collectionHasMore = it.hasMore
                     collectionLoadedKey = key
-                }.onFailure { collectionError = it.message ?: "合集内容加载失败，请重试" }
+                }.onFailure { collectionError = it.message ?: tr("合集内容加载失败，请重试") }
             collectionLoading = false
         }
     }
@@ -685,7 +686,7 @@ private fun BiliTextApp(
                         followingLoaded = true
                     }
                 }
-                .onFailure { if (cookie == requestCookie) followingError = it.message ?: "关注列表加载失败，请重试" }
+                .onFailure { if (cookie == requestCookie) followingError = it.message ?: tr("关注列表加载失败，请重试") }
             if (cookie == requestCookie) followingLoading = false
         }
     }
@@ -832,9 +833,9 @@ private fun BiliTextApp(
                                 lastAudioRate = rate
                                 if (screen != Screen.AUDIO_PLAYER) navigation = navigation.push(Screen.AUDIO_PLAYER, video)
                             }
-                            .onFailure { audioStatus = "后台播放启动失败，请重试" }
+                            .onFailure { audioStatus = tr("后台播放启动失败，请重试") }
                     }
-                }.onFailure { audioStatus = it.message ?: "音频地址获取失败，请重试" }
+                }.onFailure { audioStatus = it.message ?: tr("音频地址获取失败，请重试") }
             isAudioLoading = false
         }
     }
@@ -847,11 +848,11 @@ private fun BiliTextApp(
                         .copy(position = position, rate = rate)
                     startBackgroundPlayback(context, queue)
                     navigation = navigation.push(Screen.AUDIO_PLAYER, entry.video())
-                }.onFailure { Toast.makeText(context, "本地音频暂时无法播放，请重试", Toast.LENGTH_SHORT).show() }.isSuccess
+                }.onFailure { Toast.makeText(context, tr("本地音频暂时无法播放，请重试"), Toast.LENGTH_SHORT).show() }.isSuccess
             })
             Screen.LOGIN_WEB -> LoginWebScreen(onClose = ::back, onLoggedIn = ::completeLogin)
             Screen.FAVORITES, Screen.WATCH_LATER -> LibraryScreen(
-                title = if (screen == Screen.FAVORITES) "收藏的视频" else "稍后再看",
+                title = if (screen == Screen.FAVORITES) tr("收藏的视频") else tr("稍后再看"),
                 videos = libraryVideos, isLoading = libraryLoading, errorText = libraryError,
                 onBack = ::back, onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
                 folders = if (screen == Screen.FAVORITES) libraryFolders else emptyList(),
@@ -860,7 +861,7 @@ private fun BiliTextApp(
                 hasMore = libraryHasMore, onLoadMore = { loadLibrary(screen, libraryPage + 1) },
                 onRetry = { loadLibrary(screen) }, showCovers = homeDisplayOptions.covers)
             Screen.AUTHOR_VIDEOS -> AuthorVideosScreen(
-                title = authorName.ifBlank { "UP 主视频" }, videos = authorVideos,
+                title = authorName.ifBlank { tr("UP 主视频") }, videos = authorVideos,
                 isLoading = authorLoading, errorText = authorError, onBack = ::back,
                 onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
                 query = authorQuery, onQueryChanged = { authorQuery = it },
@@ -873,9 +874,9 @@ private fun BiliTextApp(
                     val activity = context.findActivity()
                     val result = activity?.let { pinAuthorShortcut(it, authorMid, authorName) }
                     val message = when (result) {
-                        PinShortcutResult.REQUESTED -> "已发送添加到桌面的请求"
-                        PinShortcutResult.ALREADY_PINNED -> "该 UP 主已在桌面"
-                        else -> "当前桌面无法添加快捷方式"
+                        PinShortcutResult.REQUESTED -> tr("已发送添加到桌面的请求")
+                        PinShortcutResult.ALREADY_PINNED -> tr("该 UP 主已在桌面")
+                        else -> tr("当前桌面无法添加快捷方式")
                     }
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 },
@@ -892,7 +893,7 @@ private fun BiliTextApp(
                     )
                 })
             Screen.COLLECTION_VIDEOS -> CollectionVideosScreen(
-                title = navigation.current.collectionName.ifBlank { "合集" },
+                title = navigation.current.collectionName.ifBlank { tr("合集") },
                 kindLabel = CollectionKind.fromId(navigation.current.collectionKind)?.label.orEmpty(),
                 count = navigation.current.collectionCount,
                 videos = collectionVideos, isLoading = collectionLoading, errorText = collectionError,
@@ -931,7 +932,7 @@ private fun BiliTextApp(
                         launcherIcon = option
                         saveLauncherIconStyle(context, option)
                         (context as? MainActivity)?.pendingLauncherIcon = option
-                        Toast.makeText(context, "已选择「${option.label}」图标，返回桌面后生效", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("已选择「%s」图标，返回桌面后生效", tr(option.label)), Toast.LENGTH_SHORT).show()
                     }
                 },
                 autoBackgroundAudio = autoBackgroundAudio, onAutoBackgroundAudioChanged = {
@@ -954,7 +955,7 @@ private fun BiliTextApp(
                             startBackgroundPlayback(context, queue)
                             lastAudioPage = page; lastAudioPosition = position; lastAudioRate = rate
                             navigation = navigation.push(Screen.AUDIO_PLAYER, video)
-                        }.onFailure { audioStatus = "自动转为听视频失败，可手动点击后台听视频重试" }.isSuccess
+                        }.onFailure { audioStatus = tr("自动转为听视频失败，可手动点击后台听视频重试") }.isSuccess
                     },
                     onOpenAuthor = { navigation = navigation.push(Screen.AUTHOR_VIDEOS, video) },
                     onOpenDownloads = { navigation = navigation.push(Screen.DOWNLOADS) },
@@ -967,8 +968,8 @@ private fun BiliTextApp(
                     isPreparing = isAudioLoading, preparationError = audioStatus,
                     onRetry = { playInBackground(video, lastAudioPage, lastAudioPosition, lastAudioRate) })
                 else Column(Modifier.padding(20.dp)) {
-                    Text("当前没有播放内容", color = Muted)
-                    TextButton(onClick = ::back) { Text("返回") }
+                    Text(tr("当前没有播放内容"), color = Muted)
+                    TextButton(onClick = ::back) { Text(tr("返回")) }
                 }
             }
             else -> AppScaffold(
@@ -1052,7 +1053,7 @@ private fun AppScaffold(
                         }
                         IconButton(onClick = onToggleAudio) {
                             Icon(if (audioPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (audioPlaying) "暂停音频" else "播放音频", tint = Signal)
+                                contentDescription = if (audioPlaying) tr("暂停音频") else tr("播放音频"), tint = Signal)
                         }
                     }
                 }
@@ -1100,8 +1101,8 @@ private fun AppScaffold(
 @Composable
 internal fun RetryMessage(message: String, onRetry: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(message, color = Warning, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        IconButton(onClick = onRetry) { Icon(Icons.Default.Refresh, contentDescription = "重试", tint = Signal) }
+        Text(tr(message), color = Warning, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        IconButton(onClick = onRetry) { Icon(Icons.Default.Refresh, contentDescription = tr("重试"), tint = Signal) }
     }
 }
 
@@ -1110,7 +1111,7 @@ internal fun LoadMoreButton(isLoading: Boolean, onLoadMore: () -> Unit) {
     OutlinedButton(onClick = onLoadMore, enabled = !isLoading,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
         if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Signal, strokeWidth = 2.dp)
-        else Text("加载更多", color = Ink)
+        else Text(tr("加载更多"), color = Ink)
     }
 }
 
@@ -1143,10 +1144,10 @@ private fun LoginStrip(onLogin: () -> Unit) {
             Icon(Icons.Default.Lock, contentDescription = null, tint = Signal, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("登录你的哔哩哔哩账号", color = Ink, style = MaterialTheme.typography.titleMedium)
-                Text("同步关注、收藏和个人信息", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("登录你的哔哩哔哩账号"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                Text(tr("同步关注、收藏和个人信息"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
-            Icon(Icons.Default.Login, contentDescription = "登录", tint = Signal, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Login, contentDescription = tr("登录"), tint = Signal, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -1182,12 +1183,12 @@ internal fun VideoCard(index: Int, video: VideoItem, showCover: Boolean = false,
                         modifier = if (withCover) Modifier.weight(1f) else Modifier)
                     if (!withCover) {
                         Spacer(Modifier.width(10.dp))
-                        Text(video.views + " 播放", color = Dim, style = MaterialTheme.typography.labelMedium)
+                        Text(tr("%s 播放", video.views), color = Dim, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 if (withCover) {
                     Spacer(Modifier.height(4.dp))
-                    Text(video.views + " 播放 · " + video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
+                    Text(tr("%s 播放 · %s", video.views, video.duration), color = Dim, style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (!withCover) {
@@ -1223,17 +1224,17 @@ private fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val showCovers = homeDisplayOptions.covers
     Column(Modifier.fillMaxSize()) {
-        Header("搜索")
+        Header(tr("搜索"))
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChanged,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("搜索视频标题、UP 主或关键词", color = Dim) },
+                placeholder = { Text(tr("搜索视频标题、UP 主或关键词"), color = Dim) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Muted) },
                 trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { focusManager.clearFocus(); onSearch("") }) {
-                    Icon(Icons.Default.Close, contentDescription = "清空搜索，返回概览", tint = Muted)
+                    Icon(Icons.Default.Close, contentDescription = tr("清空搜索，返回概览"), tint = Muted)
                 } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); onSearch(text) }),
@@ -1248,7 +1249,7 @@ private fun SearchScreen(
             )
             Spacer(Modifier.width(8.dp))
             IconButton(onClick = { focusManager.clearFocus(); onSearch(text) }) {
-                Icon(Icons.Default.Search, contentDescription = "开始搜索", tint = Signal)
+                Icon(Icons.Default.Search, contentDescription = tr("开始搜索"), tint = Signal)
             }
         }
         if (submittedQuery.isBlank()) {
@@ -1265,14 +1266,14 @@ private fun SearchScreen(
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("正在查找文字结果…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("正在查找文字结果…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("“$submittedQuery” 的结果", style = MaterialTheme.typography.titleLarge, color = Ink,
+                Text(tr("“%s” 的结果", submittedQuery), style = MaterialTheme.typography.titleLarge, color = Ink,
                     modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(10.dp))
-                Text("${videos.size} 条", color = Signal, style = MaterialTheme.typography.labelMedium)
+                Text(tr("%d 条", videos.size), color = Signal, style = MaterialTheme.typography.labelMedium)
             }
             if (errorText.isNotBlank()) {
                 Text(errorText, color = Warning, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp))
@@ -1293,9 +1294,9 @@ private fun SearchScreen(
                             if (isLoadingMore) {
                                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("正在加载下一页…", color = Muted)
+                                Text(tr("正在加载下一页…"), color = Muted)
                             } else {
-                                Text("加载下一页", color = Ink)
+                                Text(tr("加载下一页"), color = Ink)
                             }
                         }
                     }
@@ -1324,7 +1325,7 @@ private fun LibraryScreen(
 ) {
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
             Text(title, color = Ink, style = MaterialTheme.typography.titleMedium)
         }
         Divider(color = Line)
@@ -1339,7 +1340,7 @@ private fun LibraryScreen(
             isLoading && videos.isEmpty() -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("正在加载…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("正在加载…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
@@ -1387,10 +1388,10 @@ private fun AuthorVideosScreen(
     }
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
             Text(title, color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton(onClick = onPinShortcut, enabled = canPin) {
-                Icon(Icons.AutoMirrored.Filled.AddToHomeScreen, contentDescription = "添加到桌面",
+                Icon(Icons.AutoMirrored.Filled.AddToHomeScreen, contentDescription = tr("添加到桌面"),
                     tint = if (canPin) Signal else Dim)
             }
         }
@@ -1401,7 +1402,7 @@ private fun AuthorVideosScreen(
                 onValueChange = onQueryChanged,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("搜索该 UP 主的视频", color = Dim) },
+                placeholder = { Text(tr("搜索该 UP 主的视频"), color = Dim) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Muted) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); onSearch() }),
@@ -1415,21 +1416,21 @@ private fun AuthorVideosScreen(
                 shape = RoundedCornerShape(8.dp)
             )
             IconButton(onClick = { focusManager.clearFocus(); onSearch() }) {
-                Icon(Icons.Default.Search, contentDescription = "搜索 UP 主视频", tint = Signal)
+                Icon(Icons.Default.Search, contentDescription = tr("搜索 UP 主视频"), tint = Signal)
             }
         }
         when {
             isLoading && videos.isEmpty() -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("正在加载 UP 主视频…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("正在加载 UP 主视频…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 if (collections.isNotEmpty()) item(key = "collections") {
                     Column(Modifier.padding(bottom = 10.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("合集和系列", color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            Text("${collections.size} 个", color = Signal, style = MaterialTheme.typography.labelMedium)
+                            Text(tr("合集和系列"), color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            Text(tr("%d 个", collections.size), color = Signal, style = MaterialTheme.typography.labelMedium)
                         }
                         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(collections, key = { "${it.kind.id}:${it.id}" }) { collection ->
@@ -1438,14 +1439,14 @@ private fun AuthorVideosScreen(
                         }
                     }
                 } else if (collectionsLoading) item(key = "collections_loading") {
-                    Text("正在加载合集和系列…", color = Muted, style = MaterialTheme.typography.bodyMedium,
+                    Text(tr("正在加载合集和系列…"), color = Muted, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 } else if (collectionsError.isNotBlank()) item(key = "collections_error") {
                     RetryMessage(collectionsError, onRetryCollections)
                 }
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onSearch) }
                 if (videos.isEmpty() && errorText.isBlank()) item {
-                    Text(if (query.isBlank()) "暂无视频" else "没有匹配的视频", color = Muted,
+                    Text(if (query.isBlank()) tr("暂无视频") else tr("没有匹配的视频"), color = Muted,
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
                 }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
@@ -1472,12 +1473,12 @@ private fun CollectionCard(collection: AuthorCollection, showCover: Boolean, onC
                 VideoCover(collection.cover, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             }
             Column(Modifier.padding(12.dp)) {
-                Text(collection.kind.label, color = Signal, style = MaterialTheme.typography.labelMedium)
+                Text(tr(collection.kind.label), color = Signal, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(collection.name, color = Ink, style = MaterialTheme.typography.titleMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
-                Text(if (collection.count > 0) "${collection.count} 个视频" else "查看内容",
+                Text(if (collection.count > 0) tr("%d 个视频", collection.count) else tr("查看内容"),
                     color = Dim, style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -1500,35 +1501,35 @@ private fun ProfileScreen(
 ) {
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize()) {
-        item { Header("个人", action = { IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, contentDescription = "刷新", tint = Muted) } }) }
+        item { Header(tr("个人"), action = { IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, contentDescription = tr("刷新"), tint = Muted) } }) }
         if (!isLoggedIn) {
             item {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(30.dp))
-                    Text("把你的哔哩哔哩", style = MaterialTheme.typography.headlineLarge, color = Ink)
-                    Text("带进一个更安静的界面。", style = MaterialTheme.typography.headlineLarge, color = Signal)
+                    Text(tr("把你的哔哩哔哩"), style = MaterialTheme.typography.headlineLarge, color = Ink)
+                    Text(tr("带进一个更安静的界面。"), style = MaterialTheme.typography.headlineLarge, color = Signal)
                     Spacer(Modifier.height(14.dp))
-                    Text("使用原账号网页登录，个人信息、关注和收藏会通过会话同步。", color = Muted, style = MaterialTheme.typography.bodyLarge)
+                    Text(tr("使用原账号网页登录，个人信息、关注和收藏会通过会话同步。"), color = Muted, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(28.dp))
                     Button(onClick = onLogin, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = OnSignal), shape = RoundedCornerShape(7.dp)) {
                         Icon(Icons.Default.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("使用哔哩哔哩账号登录")
+                        Text(tr("使用哔哩哔哩账号登录"))
                     }
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = onShowLoginDialog, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(7.dp)) {
-                        Text("登录说明", color = Muted)
+                        Text(tr("登录说明"), color = Muted)
                     }
                     Spacer(Modifier.height(32.dp))
-                    InfoLine("账号会话", "只保存在本机")
-                    InfoLine("视频展示", "文字列表，可在设置中显示封面")
-                    InfoLine("播放方式", "点击后打开原视频")
-                    ProfileAction("设置", "颜色主题与播放设置", Icons.Default.Settings, onOpenSettings)
-                    ProfileAction("下载缓存", "离线播放视频或音频", Icons.Default.Download, onOpenDownloads)
+                    InfoLine(tr("账号会话"), tr("只保存在本机"))
+                    InfoLine(tr("视频展示"), tr("文字列表，可在设置中显示封面"))
+                    InfoLine(tr("播放方式"), tr("点击后打开原视频"))
+                    ProfileAction(tr("设置"), tr("颜色主题与播放设置"), Icons.Default.Settings, onOpenSettings)
+                    ProfileAction(tr("下载缓存"), tr("离线播放视频或音频"), Icons.Default.Download, onOpenDownloads)
                 }
             }
         } else {
-            val data = profile ?: UserProfile(0L, "已登录用户", -1, -1, -1, "—")
+            val data = profile ?: UserProfile(0L, tr("已登录用户"), -1, -1, -1, "—")
             item {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(12.dp))
@@ -1545,27 +1546,27 @@ private fun ProfileScreen(
                     Spacer(Modifier.height(24.dp))
                     Surface(color = Panel, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            Stat("关注", if (data.following >= 0) data.following.toString() else "—")
-                            Stat("粉丝", if (data.followers >= 0) formatCount(data.followers) else "—")
-                            Stat("硬币", data.coins)
+                            Stat(tr("关注"), if (data.following >= 0) data.following.toString() else "—")
+                            Stat(tr("粉丝"), if (data.followers >= 0) formatCount(data.followers) else "—")
+                            Stat(tr("硬币"), data.coins)
                         }
                     }
                     if (profileError.isNotBlank()) RetryMessage(profileError, onRefresh)
                     Spacer(Modifier.height(22.dp))
-                    Text("我的空间", color = Ink, style = MaterialTheme.typography.titleLarge)
+                    Text(tr("我的空间"), color = Ink, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(10.dp))
-                    ProfileAction("我的关注", "查看关注的 UP 主和他们的投稿分类", Icons.Default.Person, onOpenFollowings)
-                    ProfileAction("收藏的视频", "在这里继续阅读标题", Icons.Default.BookmarkBorder) { onOpenLibrary(Screen.FAVORITES) }
-                    ProfileAction("稍后再看", "保留想看的内容", Icons.Default.PlayArrow) { onOpenLibrary(Screen.WATCH_LATER) }
-                    ProfileAction("下载缓存", "离线播放视频或音频", Icons.Default.Download, onOpenDownloads)
-                    ProfileAction("设置", "颜色主题与播放设置", Icons.Default.Settings, onOpenSettings)
-                    ProfileAction("账号设置", "通过哔哩哔哩官方页面管理", Icons.Default.Launch) {
+                    ProfileAction(tr("我的关注"), tr("查看关注的 UP 主和他们的投稿分类"), Icons.Default.Person, onOpenFollowings)
+                    ProfileAction(tr("收藏的视频"), tr("在这里继续阅读标题"), Icons.Default.BookmarkBorder) { onOpenLibrary(Screen.FAVORITES) }
+                    ProfileAction(tr("稍后再看"), tr("保留想看的内容"), Icons.Default.PlayArrow) { onOpenLibrary(Screen.WATCH_LATER) }
+                    ProfileAction(tr("下载缓存"), tr("离线播放视频或音频"), Icons.Default.Download, onOpenDownloads)
+                    ProfileAction(tr("设置"), tr("颜色主题与播放设置"), Icons.Default.Settings, onOpenSettings)
+                    ProfileAction(tr("账号设置"), tr("通过哔哩哔哩官方页面管理"), Icons.Default.Launch) {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://account.bilibili.com/account/home"))) }
-                            .onFailure { Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show() }
+                            .onFailure { Toast.makeText(context, tr("无法打开浏览器"), Toast.LENGTH_SHORT).show() }
                     }
                     Spacer(Modifier.height(12.dp))
                     TextButton(onClick = onLogout) {
-                        Text("退出当前账号", color = Muted)
+                        Text(tr("退出当前账号"), color = Muted)
                     }
                 }
             }
@@ -1590,10 +1591,11 @@ private fun SettingsScreen(
     onBack: () -> Unit,
     onContinueVideoInBackgroundChanged: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
-            Text("设置", color = Ink, style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
+            Text(tr("设置"), color = Ink, style = MaterialTheme.typography.titleMedium)
         }
         Divider(color = Line)
         LazyColumn(Modifier.fillMaxSize().selectableGroup(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 22.dp)) {
@@ -1605,7 +1607,7 @@ private fun SettingsScreen(
                 Spacer(Modifier.height(22.dp))
             }
             item {
-                Text("颜色主题", color = Signal, style = MaterialTheme.typography.titleLarge)
+                Text(tr("颜色主题"), color = Signal, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
             }
             items(AppTheme.entries) { option ->
@@ -1619,8 +1621,27 @@ private fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.width(14.dp))
-                    Text(option.label, color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(tr(option.label), color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     RadioButton(selected = theme == option, onClick = null)
+                }
+            }
+            item {
+                Spacer(Modifier.height(20.dp))
+                Divider(color = Line)
+                Spacer(Modifier.height(22.dp))
+                Text(tr("界面语言"), color = Signal, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                Text(tr("切换后整个应用界面立即使用所选语言。"),
+                    color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                AppLanguage.entries.forEach { option ->
+                    Row(Modifier.fillMaxWidth().selectable(selected = appLanguage == option,
+                        role = Role.RadioButton, onClick = { setAppLanguage(context, option) })
+                        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(option.label, color = Ink, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f))
+                        RadioButton(selected = appLanguage == option, onClick = null)
+                    }
                 }
             }
             item {
@@ -1633,24 +1654,24 @@ private fun SettingsScreen(
                 Spacer(Modifier.height(20.dp))
                 Divider(color = Line)
                 Spacer(Modifier.height(22.dp))
-                Text("普通视频播放", color = Signal, style = MaterialTheme.typography.titleLarge)
+                Text(tr("普通视频播放"), color = Signal, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("退到后台自动听视频", color = Ink, style = MaterialTheme.typography.titleMedium)
-                        Text("切出应用或息屏时，接续当前分集、进度和倍速转为后台音频；手动暂停的视频不自动播放。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("退到后台自动听视频"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(tr("切出应用或息屏时，接续当前分集、进度和倍速转为后台音频；手动暂停的视频不自动播放。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     Switch(checked = autoBackgroundAudio, onCheckedChange = onAutoBackgroundAudioChanged)
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("离开应用后继续播放", color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(tr("离开应用后继续播放"), color = Ink, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(5.dp))
-                        Text("普通视频进入后台时保持视频和声音播放；关闭后进入后台会暂停。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("普通视频进入后台时保持视频和声音播放；关闭后进入后台会暂停。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     Switch(checked = continueVideoInBackground, enabled = !autoBackgroundAudio, onCheckedChange = onContinueVideoInBackgroundChanged)
                 }
-                if (autoBackgroundAudio) Text("已启用自动听视频，上方选项优先于普通视频后台播放。", color = Signal, style = MaterialTheme.typography.labelMedium)
+                if (autoBackgroundAudio) Text(tr("已启用自动听视频，上方选项优先于普通视频后台播放。"), color = Signal, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -1692,8 +1713,8 @@ private fun ProfileAction(title: String, subtitle: String, icon: androidx.compos
 private fun BottomNav(selected: Screen, onNavigate: (Screen) -> Unit) {
     Surface(color = Canvas, tonalElevation = 0.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(68.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            NavItem("搜索", Icons.Default.Search, selected == Screen.SEARCH) { onNavigate(Screen.SEARCH) }
-            NavItem("个人", Icons.Default.Person, selected == Screen.PROFILE) { onNavigate(Screen.PROFILE) }
+            NavItem(tr("搜索"), Icons.Default.Search, selected == Screen.SEARCH) { onNavigate(Screen.SEARCH) }
+            NavItem(tr("个人"), Icons.Default.Person, selected == Screen.PROFILE) { onNavigate(Screen.PROFILE) }
         }
     }
 }
@@ -1769,7 +1790,7 @@ private fun DetailScreen(
         runCatching { BiliApi.comments(video.id, cookie) }
             .rethrowCancellation()
             .onSuccess { comments = it }
-            .onFailure { commentsError = it.message ?: "评论暂时无法加载" }
+            .onFailure { commentsError = it.message ?: tr("评论暂时无法加载") }
         commentsLoading = false
         if (cookie.isNotBlank()) {
             runCatching { BiliApi.isFavoured(video.id, cookie) }.rethrowCancellation()
@@ -1784,18 +1805,18 @@ private fun DetailScreen(
                 .onSuccess { selection ->
                     favoriteSelection = selection
                     selectedFolders = selection.folders.filter { it.selected }.map { it.id }.toSet()
-                }.onFailure { favoriteError = it.message ?: "收藏夹加载失败" }
+                }.onFailure { favoriteError = it.message ?: tr("收藏夹加载失败") }
         }
     }
 
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
-            Text("视频详情", color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
+            Text(tr("视频详情"), color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             IconButton(onClick = {
-                if (cookie.isBlank()) Toast.makeText(context, "请先登录再收藏", Toast.LENGTH_SHORT).show()
+                if (cookie.isBlank()) Toast.makeText(context, tr("请先登录再收藏"), Toast.LENGTH_SHORT).show()
                 else showFavorites = true
-            }) { Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = "收藏", tint = if (bookmarked) Signal else Muted) }
+            }) { Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = tr("收藏"), tint = if (bookmarked) Signal else Muted) }
         }
         Divider(color = Line)
         LazyColumn(Modifier.fillMaxSize()) {
@@ -1808,13 +1829,13 @@ private fun DetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(video.author, color = Signal, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).clickable(onClick = onOpenAuthor), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.width(12.dp))
-                        Text(video.views + " 播放", color = Dim, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("%s 播放", video.views), color = Dim, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.width(12.dp))
                         Text(video.date, color = Dim, style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(22.dp))
                     if (pages.size > 1) {
-                        Text("分集 · ${pages.size} 集", color = Signal, style = MaterialTheme.typography.titleMedium)
+                        Text(tr("分集 · %d 集", pages.size), color = Signal, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(9.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(pages, key = { it.page }) { page ->
@@ -1826,7 +1847,7 @@ private fun DetailScreen(
                                     modifier = Modifier.width(230.dp).clickable { resumePosition = 0L; autoplay = true; selectedPage = page.page }
                                 ) {
                                     Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-                                        Text("第${page.page}集", color = if (active) Signal else Ink, style = MaterialTheme.typography.labelMedium)
+                                        Text(tr("第%d集", page.page), color = if (active) Signal else Ink, style = MaterialTheme.typography.labelMedium)
                                         Text(page.title, color = if (active) Ink else Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
@@ -1858,11 +1879,11 @@ private fun DetailScreen(
                         onToggleDanmaku = { danmakuEnabled = !danmakuEnabled }
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text("双击画面快进或快退 10 秒，长按画面临时 2 倍速", color = Dim, style = MaterialTheme.typography.labelMedium)
+                    Text(tr("双击画面快进或快退 10 秒，长按画面临时 2 倍速"), color = Dim, style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(26.dp))
                     Surface(color = PanelRaised, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("内容简介", color = Signal, style = MaterialTheme.typography.labelMedium)
+                            Text(tr("内容简介"), color = Signal, style = MaterialTheme.typography.labelMedium)
                             Spacer(Modifier.height(9.dp))
                             Text(video.description, color = Ink, style = MaterialTheme.typography.bodyLarge)
                         }
@@ -1880,29 +1901,29 @@ private fun DetailScreen(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isAudioLoading) "正在准备音频…" else "后台听视频 · ${video.duration}")
+                        Text(if (isAudioLoading) tr("正在准备音频…") else tr("后台听视频 · %s", video.duration))
                     }
                     Spacer(Modifier.height(9.dp))
                     OutlinedButton(onClick = { showDownload = true }, modifier = Modifier.fillMaxWidth(),
                         border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(7.dp)) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp)); Text("下载当前分集")
+                        Spacer(Modifier.width(8.dp)); Text(tr("下载当前分集"))
                     }
                     if (audioStatus.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
                         Text(audioStatus, color = if (audioStatus.startsWith("后台")) Signal else Warning, style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(32.dp))
-                    Text("评论", color = Ink, style = MaterialTheme.typography.titleLarge)
+                    Text(tr("评论"), color = Ink, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(12.dp))
                     when {
                         commentsLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(9.dp))
-                            Text("正在加载评论…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                            Text(tr("正在加载评论…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                         }
                         commentsError.isNotBlank() -> RetryMessage(commentsError) { commentsRefresh++ }
-                        comments.isEmpty() -> Text("暂时没有评论", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        comments.isEmpty() -> Text(tr("暂时没有评论"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                         else -> comments.forEach { comment -> Comment(comment) }
                     }
                 }
@@ -1939,14 +1960,14 @@ private fun DetailScreen(
         })
     if (showFavorites) AlertDialog(
         onDismissRequest = { if (!favoriteSaving) showFavorites = false },
-        title = { Text("收藏到") },
+        title = { Text(tr("收藏到")) },
         text = {
             Column {
-                if (favoriteError.isNotBlank()) Text(favoriteError, color = Signal)
+                if (favoriteError.isNotBlank()) Text(tr(favoriteError), color = Signal)
                 val selection = favoriteSelection
                 if (selection == null && favoriteError.isBlank()) CircularProgressIndicator(Modifier.size(24.dp), color = Signal)
                 if (selection != null) LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                    if (selection.folders.isEmpty()) item { Text("暂无收藏夹") }
+                    if (selection.folders.isEmpty()) item { Text(tr("暂无收藏夹")) }
                     items(selection.folders, key = { it.id }) { folder ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = folder.id in selectedFolders, enabled = !favoriteSaving,
@@ -1963,11 +1984,11 @@ private fun DetailScreen(
             scope.launch {
                 runCatching { BiliApi.updateFavorites(selection, selectedFolders, cookie) }.rethrowCancellation()
                     .onSuccess { bookmarked = selectedFolders.isNotEmpty(); showFavorites = false }
-                    .onFailure { favoriteError = it.message ?: "收藏保存失败" }
+                    .onFailure { favoriteError = it.message ?: tr("收藏保存失败") }
                 favoriteSaving = false
             }
-        }) { Text(if (favoriteSaving) "保存中…" else "保存") } },
-        dismissButton = { TextButton(enabled = !favoriteSaving, onClick = { showFavorites = false }) { Text("取消") } }
+        }) { Text(if (favoriteSaving) tr("保存中…") else tr("保存")) } },
+        dismissButton = { TextButton(enabled = !favoriteSaving, onClick = { showFavorites = false }) { Text(tr("取消")) } }
     )
 }
 
@@ -2003,16 +2024,16 @@ private fun PlayerControlBar(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp, vertical = 0.dp),
             shape = RoundedCornerShape(7.dp)
         ) {
-            Icon(Icons.Default.Settings, contentDescription = "播放器设置", tint = Signal, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.Settings, contentDescription = tr("播放器设置"), tint = Signal, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(5.dp))
-            Text("设置", color = Ink)
+            Text(tr("设置"), color = Ink)
         }
         TextButton(onClick = onToggleDanmaku) {
-            Text(if (danmakuEnabled) "弹幕开" else "弹幕关", color = if (danmakuEnabled) Signal else Muted)
+            Text(if (danmakuEnabled) tr("弹幕开") else tr("弹幕关"), color = if (danmakuEnabled) Signal else Muted)
         }
         Text("${playbackRate}x", color = Muted, style = MaterialTheme.typography.labelMedium)
-        Text(playerQualities.firstOrNull { it.qn == quality }?.label ?: "自动", color = Muted, style = MaterialTheme.typography.labelMedium)
-        if (!subtitlesEnabled) Text("字幕关", color = Muted, style = MaterialTheme.typography.labelMedium)
+        Text(tr(playerQualities.firstOrNull { it.qn == quality }?.label ?: "自动"), color = Muted, style = MaterialTheme.typography.labelMedium)
+        if (!subtitlesEnabled) Text(tr("字幕关"), color = Muted, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -2033,10 +2054,10 @@ private fun PlayerSettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PanelRaised,
-        title = { Text("播放器设置", color = Ink) },
+        title = { Text(tr("播放器设置"), color = Ink) },
         text = {
             Column {
-                Text("画质", color = Signal, style = MaterialTheme.typography.labelMedium)
+                Text(tr("画质"), color = Signal, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(7.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(playerQualities, key = { it.qn }) { option ->
@@ -2045,11 +2066,11 @@ private fun PlayerSettingsDialog(
                             border = BorderStroke(1.dp, if (quality == option.qn) Signal else Line),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             shape = RoundedCornerShape(6.dp)
-                        ) { Text(option.label, color = if (quality == option.qn) Signal else Muted, style = MaterialTheme.typography.labelMedium) }
+                        ) { Text(tr(option.label), color = if (quality == option.qn) Signal else Muted, style = MaterialTheme.typography.labelMedium) }
                     }
                 }
                 Spacer(Modifier.height(15.dp))
-                Text("播放速度", color = Signal, style = MaterialTheme.typography.labelMedium)
+                Text(tr("播放速度"), color = Signal, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(7.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(playerRates, key = { it }) { rate ->
@@ -2064,27 +2085,27 @@ private fun PlayerSettingsDialog(
                 Spacer(Modifier.height(15.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("弹幕", color = Ink, style = MaterialTheme.typography.titleMedium)
-                        Text("显示、隐藏和调节透明度", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("弹幕"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(tr("显示、隐藏和调节透明度"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     Switch(checked = danmakuEnabled, onCheckedChange = onDanmakuChanged)
                 }
                 if (danmakuEnabled) {
-                    Text("弹幕透明度", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    Text(tr("弹幕透明度"), color = Muted, style = MaterialTheme.typography.labelMedium)
                     Slider(value = danmakuOpacity, onValueChange = onDanmakuOpacityChanged, valueRange = 0.2f..1f, steps = 7)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("字幕", color = Ink, style = MaterialTheme.typography.titleMedium)
-                        Text("使用视频提供的字幕轨道", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("字幕"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(tr("使用视频提供的字幕轨道"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     Switch(checked = subtitlesEnabled, onCheckedChange = onSubtitlesChanged)
                 }
                 Spacer(Modifier.height(9.dp))
-                Text("长按视频画面会临时切换到 2 倍速，松手恢复当前速度。", color = Dim, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("长按视频画面会临时切换到 2 倍速，松手恢复当前速度。"), color = Dim, style = MaterialTheme.typography.bodyMedium)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成", color = Signal) } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("完成"), color = Signal) } }
     )
 }
 
@@ -2136,7 +2157,7 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     locallyCached = DownloadStore.get(context).audioFile(extra?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty(), page) != null
                     val deadline = player.sessionExtras.getLong(AudioPlaybackService.EXTRA_TIMER_DEADLINE, 0L)
                     timerMinutes = ((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 59_999L).div(60_000L).toInt()
-                    playbackError = if (player.playerError != null) "音频播放失败，请返回视频重试" else ""
+                    playbackError = if (player.playerError != null) tr("音频播放失败，请返回视频重试") else ""
                 }
                 delay(500L)
             }
@@ -2146,13 +2167,13 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
             Column(Modifier.weight(1f)) {
-                Text("听视频", color = Ink, style = MaterialTheme.typography.titleMedium)
-                Text("后台播放", color = Muted, style = MaterialTheme.typography.labelMedium)
+                Text(tr("听视频"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                Text(tr("后台播放"), color = Muted, style = MaterialTheme.typography.labelMedium)
             }
             IconButton(onClick = { showTimerMenu = !showTimerMenu }) {
-                Icon(Icons.Default.Timer, contentDescription = "定时关闭", tint = if (timerMinutes > 0) Signal else Muted)
+                Icon(Icons.Default.Timer, contentDescription = tr("定时关闭"), tint = if (timerMinutes > 0) Signal else Muted)
             }
         }
         Divider(color = Line)
@@ -2165,12 +2186,17 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                         TextButton(onClick = onRetry, enabled = !isPreparing) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (isPreparing) "正在准备音频…" else "重新播放")
+                            Text(if (isPreparing) tr("正在准备音频…") else tr("重新播放"))
                         }
                     }
                     Surface(color = PanelRaised, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp)) {
-                            Text(if (hasMedia) (if (isPlaying) "正在播放" else "已暂停") + if (locallyCached) " · 本地缓存" else "" else "音频已停止", color = Signal, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                if (hasMedia) {
+                                    val playbackState = if (isPlaying) tr("正在播放") else tr("已暂停")
+                                    if (locallyCached) playbackState + tr(" · 本地缓存") else playbackState
+                                } else tr("音频已停止"),
+                                color = Signal, style = MaterialTheme.typography.labelMedium)
                             Spacer(Modifier.height(24.dp))
                             Text(video.title, color = Ink, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(10.dp))
@@ -2194,19 +2220,19 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { controller?.seekBack() }, enabled = controller != null && hasMedia) {
-                            Icon(Icons.Default.Replay10, contentDescription = "后退十秒", tint = Ink, modifier = Modifier.size(31.dp))
+                            Icon(Icons.Default.Replay10, contentDescription = tr("后退十秒"), tint = Ink, modifier = Modifier.size(31.dp))
                         }
                         Spacer(Modifier.width(18.dp))
                         Surface(color = Signal, shape = RoundedCornerShape(28.dp), modifier = Modifier.size(64.dp).clickable(enabled = controller != null && hasMedia) {
                             controller?.let { if (it.isPlaying) it.pause() else playAudio(it) }
                         }) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "暂停" else "播放", tint = OnSignal, modifier = Modifier.size(31.dp))
+                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) tr("暂停") else tr("播放"), tint = OnSignal, modifier = Modifier.size(31.dp))
                             }
                         }
                         Spacer(Modifier.width(18.dp))
                         IconButton(onClick = { controller?.seekForward() }, enabled = controller != null && hasMedia) {
-                            Icon(Icons.Default.Forward10, contentDescription = "前进十秒", tint = Ink, modifier = Modifier.size(31.dp))
+                            Icon(Icons.Default.Forward10, contentDescription = tr("前进十秒"), tint = Ink, modifier = Modifier.size(31.dp))
                         }
                     }
                     Spacer(Modifier.height(22.dp))
@@ -2217,15 +2243,15 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                         AudioRepeatButton(controller)
                         AudioSpeedButton(controller)
                         TextButton(onClick = { showTimerMenu = !showTimerMenu }) {
-                            Icon(Icons.Default.Timer, contentDescription = "定时关闭", tint = if (timerMinutes > 0) Signal else Muted)
+                            Icon(Icons.Default.Timer, contentDescription = tr("定时关闭"), tint = if (timerMinutes > 0) Signal else Muted)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (timerMinutes > 0) "${timerMinutes}分钟后" else "定时关闭", color = if (timerMinutes > 0) Signal else Muted)
+                            Text(if (timerMinutes > 0) tr("%d分钟后", timerMinutes) else tr("定时关闭"), color = if (timerMinutes > 0) Signal else Muted)
                         }
                     }
                     if (showTimerMenu) {
                         Surface(color = Panel, shape = RoundedCornerShape(9.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
-                                Text("定时关闭", color = Ink, style = MaterialTheme.typography.titleMedium)
+                                Text(tr("定时关闭"), color = Ink, style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(10.dp))
                                 LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(listOf(0, 15, 30, 60, 90)) { minutes ->
@@ -2238,14 +2264,14 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                                             border = BorderStroke(1.dp, if (timerMinutes == minutes) Signal else Line),
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 0.dp),
                                             shape = RoundedCornerShape(7.dp)
-                                        ) { Text(if (minutes == 0) "关闭" else "${minutes}分", color = if (timerMinutes == minutes) Signal else Muted) }
+                                        ) { Text(if (minutes == 0) tr("关闭定时") else tr("%d分", minutes), color = if (timerMinutes == minutes) Signal else Muted) }
                                     }
                                 }
                             }
                         }
                     }
                     Spacer(Modifier.height(24.dp))
-                    Text("后台听视频会继续显示在通知栏和锁屏媒体控件中。", color = Dim, style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("后台听视频会继续显示在通知栏和锁屏媒体控件中。"), color = Dim, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -2446,13 +2472,13 @@ private class BiliPlayerWebViewClient(
 
     override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
         if (request?.isForMainFrame == true && (view as? SafeWebView)?.released == false) {
-            fail("播放器加载失败，请检查网络后重试")
+            fail(tr("播放器加载失败，请检查网络后重试"))
         }
     }
 
     override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
         if (request?.isForMainFrame == true && (view as? SafeWebView)?.released == false) {
-            fail("播放器加载失败（${response?.statusCode}）")
+            fail(tr("播放器加载失败（%s）", response?.statusCode))
         }
     }
 }
@@ -2477,7 +2503,7 @@ private fun Comment(comment: VideoComment) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Text(comment.text, color = Muted, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(4.dp))
-        Text("@${comment.author} · ${comment.likes} 赞", color = Dim, style = MaterialTheme.typography.labelMedium)
+        Text(tr("@%s · %s 赞", comment.author, comment.likes), color = Dim, style = MaterialTheme.typography.labelMedium)
     }
     Divider(color = Line)
 }
@@ -2487,16 +2513,16 @@ private fun LoginDialog(onDismiss: () -> Unit, onOpenWebLogin: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PanelRaised,
-        title = { Text("关于账号登录", color = Ink) },
+        title = { Text(tr("关于账号登录"), color = Ink) },
         text = {
             Column {
-                Text("通过哔哩哔哩官方网页完成登录，哔哩文字只读取当前会话来请求公开内容。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("通过哔哩哔哩官方网页完成登录，哔哩文字只读取当前会话来请求公开内容。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(10.dp))
-                Text("登录信息保存在本机，不会上传到其他服务器。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("登录信息保存在本机，不会上传到其他服务器。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
         },
-        confirmButton = { Button(onClick = onOpenWebLogin, colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = OnSignal)) { Text("打开官方登录") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("稍后", color = Muted) } }
+        confirmButton = { Button(onClick = onOpenWebLogin, colors = ButtonDefaults.buttonColors(containerColor = Signal, contentColor = OnSignal)) { Text(tr("打开官方登录")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("稍后"), color = Muted) } }
     )
 }
 
@@ -2513,7 +2539,7 @@ private open class StableWebViewClient(private val onFailure: (String) -> Unit =
     override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
         Log.e("WebView", "Renderer process gone; crashed=${detail?.didCrash()}")
         (view as? SafeWebView)?.release(rendererGone = true)
-        fail("页面渲染已停止，请重试")
+        fail(tr("页面渲染已停止，请重试"))
         return true
     }
 }
@@ -2552,11 +2578,11 @@ internal object BiliApi {
 
     private fun recommendFeed(cookie: String, page: Int): List<VideoItem> {
         val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie, allowLoggedOut = true)
-            .optJSONObject("data") ?: error("推荐信息暂时不可用")
-        val wbiImage = nav.optJSONObject("wbi_img") ?: error("WBI 信息不可用")
+            .optJSONObject("data") ?: error(trOffMain("推荐信息暂时不可用"))
+        val wbiImage = nav.optJSONObject("wbi_img") ?: error(trOffMain("WBI 信息不可用"))
         val imgKey = wbiImage.optString("img_url").substringAfterLast('/').substringBeforeLast('.')
         val subKey = wbiImage.optString("sub_url").substringAfterLast('/').substringBeforeLast('.')
-        if (imgKey.isBlank() || subKey.isBlank()) error("WBI 密钥不可用")
+        if (imgKey.isBlank() || subKey.isBlank()) error(trOffMain("WBI 密钥不可用"))
         val index = page.coerceAtLeast(1)
         val params = sortedMapOf(
             "web_location" to "1430654",
@@ -2582,13 +2608,13 @@ internal object BiliApi {
                 val stat = item.optJSONObject("stat")
                 add(VideoItem(
                     id = bvid,
-                    title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
-                    author = owner?.optString("name", "未知 UP 主") ?: "未知 UP 主",
+                    title = cleanHtml(item.optString("title")).ifBlank { trOffMain("无标题视频") },
+                    author = owner?.optString("name", trOffMain("未知 UP 主")) ?: trOffMain("未知 UP 主"),
                     description = "",
                     duration = formatDuration(item.optIntFlexible("duration")),
                     views = formatCount(stat?.optIntFlexible("view") ?: 0),
                     date = formatRelativeDate(item.optLong("pubdate", 0L)),
-                    tag = item.optString("tname").ifBlank { "推荐" },
+                    tag = item.optString("tname").ifBlank { trOffMain("推荐") },
                     cover = coverUrl(item),
                     publishedAt = item.optLong("pubdate", 0L)
                 ))
@@ -2609,13 +2635,13 @@ internal object BiliApi {
                 add(
                     VideoItem(
                         id = bvid,
-                        title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
-                        author = owner?.optString("name", "未知 UP 主") ?: "未知 UP 主",
-                        description = cleanHtml(item.optString("desc")).ifBlank { "暂无简介" },
+                        title = cleanHtml(item.optString("title")).ifBlank { trOffMain("无标题视频") },
+                        author = owner?.optString("name", trOffMain("未知 UP 主")) ?: trOffMain("未知 UP 主"),
+                        description = cleanHtml(item.optString("desc")).ifBlank { trOffMain("暂无简介") },
                         duration = formatDuration(item.optIntFlexible("duration")),
                         views = formatCount(stat?.optIntFlexible("view") ?: 0),
                         date = formatRelativeDate(item.optLong("pubdate", 0L)),
-                        tag = item.optString("tname", "热门"),
+                        tag = item.optString("tname", trOffMain("热门")),
                         cover = coverUrl(item),
                         publishedAt = item.optLong("pubdate", 0L)
                     )
@@ -2640,8 +2666,8 @@ internal object BiliApi {
                 add(VideoItem(
                     id = bvid,
                     title = cleanHtml(item.optString("title")),
-                    author = item.optString("author", "未知 UP 主"),
-                    description = cleanHtml(item.optString("description")).ifBlank { "暂无简介" },
+                    author = item.optString("author", trOffMain("未知 UP 主")),
+                    description = cleanHtml(item.optString("description")).ifBlank { trOffMain("暂无简介") },
                     duration = item.optString("duration", "--:--"),
                     views = formatCount(item.optIntFlexible("play")),
                     date = item.optString("pubdate", ""),
@@ -2655,15 +2681,15 @@ internal object BiliApi {
 
     suspend fun authorVideos(bvid: String, cookie: String, page: Int = 1, keyword: String = ""): AuthorVideos = withContext(Dispatchers.IO) {
         val view = videoView(bvid, cookie)
-            .optJSONObject("data") ?: error("视频信息暂时不可用")
+            .optJSONObject("data") ?: error(trOffMain("视频信息暂时不可用"))
         val owner = view.optJSONObject("owner")
         val mid = owner?.optLong("mid", 0L) ?: 0L
-        if (mid == 0L) error("无法获取 UP 主信息")
+        if (mid == 0L) error(trOffMain("无法获取 UP 主信息"))
         spaceVideos(mid, owner?.optString("name", "") ?: "", cookie, page, keyword)
     }
 
     suspend fun authorVideosByMid(mid: Long, name: String, cookie: String, page: Int = 1, keyword: String = ""): AuthorVideos = withContext(Dispatchers.IO) {
-        if (mid <= 0L) error("无法获取 UP 主信息")
+        if (mid <= 0L) error(trOffMain("无法获取 UP 主信息"))
         spaceVideos(mid, name, cookie, page, keyword)
     }
 
@@ -2683,13 +2709,13 @@ internal object BiliApi {
                 if (itemBvid.isBlank()) continue
                 add(VideoItem(
                     id = itemBvid,
-                    title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
+                    title = cleanHtml(item.optString("title")).ifBlank { trOffMain("无标题视频") },
                     author = item.optString("author", name).ifBlank { name },
-                    description = cleanHtml(item.optString("description")).ifBlank { "暂无简介" },
+                    description = cleanHtml(item.optString("description")).ifBlank { trOffMain("暂无简介") },
                     duration = item.optString("length", "--:--"),
                     views = formatCount(item.optIntFlexible("play")),
                     date = formatRelativeDate(item.optLong("created", 0L)),
-                    tag = "视频",
+                    tag = trOffMain("视频"),
                     cover = coverUrl(item),
                     publishedAt = item.optLong("created", 0L)
                 ))
@@ -2701,11 +2727,11 @@ internal object BiliApi {
 
     private fun requestAuthorVideosWbi(mid: Long, cookie: String, page: Int, keyword: String): JSONObject {
         val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie, allowLoggedOut = true)
-            .optJSONObject("data") ?: error("登录信息暂时不可用")
-        val wbiImage = nav.optJSONObject("wbi_img") ?: error("WBI 信息不可用")
+            .optJSONObject("data") ?: error(trOffMain("登录信息暂时不可用"))
+        val wbiImage = nav.optJSONObject("wbi_img") ?: error(trOffMain("WBI 信息不可用"))
         val imgKey = wbiImage.optString("img_url").substringAfterLast('/').substringBeforeLast('.')
         val subKey = wbiImage.optString("sub_url").substringAfterLast('/').substringBeforeLast('.')
-        if (imgKey.isBlank() || subKey.isBlank()) error("WBI 密钥不可用")
+        if (imgKey.isBlank() || subKey.isBlank()) error(trOffMain("WBI 密钥不可用"))
         val params = mutableMapOf(
             "mid" to mid.toString(),
             "order" to "pubdate",
@@ -2742,7 +2768,7 @@ internal object BiliApi {
                 if (id <= 0L) continue
                 val name = cleanHtml(meta.optString("name")).trim()
                     .removePrefix("合集·").removePrefix("系列·").trim()
-                    .ifBlank { "未命名${kind.label}" }
+                    .ifBlank { trOffMain("未命名%s", trOffMain(kind.label)) }
                 val count = meta.optInt("total", 0).takeIf { it > 0 }
                     ?: (item.optJSONArray("archives")?.length() ?: 0)
                 add(AuthorCollection(
@@ -2789,13 +2815,13 @@ internal object BiliApi {
         val stat = item.optJSONObject("stat")
         return VideoItem(
             id = bvid,
-            title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
+            title = cleanHtml(item.optString("title")).ifBlank { trOffMain("无标题视频") },
             author = item.optJSONObject("owner")?.optString("name").orEmpty().ifBlank { author },
             description = cleanHtml(item.optString("description")).trim(),
             duration = formatDuration(item.optIntFlexible("duration")),
             views = formatCount(stat?.optIntFlexible("view") ?: 0),
             date = formatRelativeDate(item.optLong("pubdate", item.optLong("ctime", 0L))),
-            tag = "视频",
+            tag = trOffMain("视频"),
             cover = coverUrl(item),
             publishedAt = item.optLong("pubdate", item.optLong("ctime", 0L))
         )
@@ -2814,9 +2840,9 @@ internal object BiliApi {
                 if (upMid <= 0L) continue
                 add(FollowedUp(
                     mid = upMid,
-                    name = cleanHtml(item.optString("uname")).ifBlank { "UP 主" },
+                    name = cleanHtml(item.optString("uname")).ifBlank { trOffMain("UP 主") },
                     face = CoverUrls.normalize(item.optString("face")),
-                    sign = cleanHtml(item.optString("sign")).ifBlank { "这个人很神秘，什么都没有写" },
+                    sign = cleanHtml(item.optString("sign")).ifBlank { trOffMain("这个人很神秘，什么都没有写") },
                     official = (item.optJSONObject("official_verify")?.optInt("type", -1) ?: -1) >= 0
                 ))
             }
@@ -2853,13 +2879,13 @@ internal object BiliApi {
                 val publishedAt = author?.optLong("pub_ts", 0L) ?: 0L
                 add(VideoItem(
                     id = bvid,
-                    title = cleanHtml(archive.optString("title")).ifBlank { "无标题视频" },
-                    author = author?.optString("name").orEmpty().ifBlank { "未知 UP 主" },
+                    title = cleanHtml(archive.optString("title")).ifBlank { trOffMain("无标题视频") },
+                    author = author?.optString("name").orEmpty().ifBlank { trOffMain("未知 UP 主") },
                     description = cleanHtml(archive.optString("desc")).trim(),
                     duration = archive.optString("duration_text").ifBlank { "--:--" },
                     views = views,
                     date = formatRelativeDate(publishedAt),
-                    tag = "关注",
+                    tag = trOffMain("关注"),
                     cover = coverUrl(archive),
                     publishedAt = publishedAt
                 ))
@@ -2870,7 +2896,7 @@ internal object BiliApi {
 
     suspend fun comments(bvid: String, cookie: String): List<VideoComment> = withContext(Dispatchers.IO) {
         val viewData = videoView(bvid, cookie)
-            .optJSONObject("data") ?: error("视频信息暂时不可用")
+            .optJSONObject("data") ?: error(trOffMain("视频信息暂时不可用"))
         val aid = viewData.optLong("aid", 0L)
         if (aid == 0L) return@withContext emptyList()
         val replies = request("https://api.bilibili.com/x/v2/reply?type=1&oid=$aid&pn=1&ps=20&sort=2", cookie)
@@ -2882,7 +2908,7 @@ internal object BiliApi {
                 if (message.isBlank()) continue
                 add(VideoComment(
                     text = message,
-                    author = item.optJSONObject("member")?.optString("uname", "用户") ?: "用户",
+                    author = item.optJSONObject("member")?.optString("uname", trOffMain("用户")) ?: trOffMain("用户"),
                     likes = item.optIntFlexible("like")
                 ))
             }
@@ -2899,7 +2925,7 @@ internal object BiliApi {
                 val page = item.optInt("page", i + 1).coerceAtLeast(1)
                 add(VideoPage(
                     page = page,
-                    title = cleanHtml(item.optString("part")).ifBlank { "第${page}集" },
+                    title = cleanHtml(item.optString("part")).ifBlank { trOffMain("第%d集", page) },
                     duration = formatDuration(item.optIntFlexible("duration")),
                     cid = item.optLong("cid")
                 ))
@@ -2914,7 +2940,7 @@ internal object BiliApi {
             for (i in 0 until folders.length()) {
                 val item = folders.optJSONObject(i) ?: continue
                 val id = item.optLong("id")
-                if (id > 0L) add(FavoriteFolder(id, item.optString("title", "收藏夹"), item.optInt("fav_state") == 1))
+                if (id > 0L) add(FavoriteFolder(id, item.optString("title", trOffMain("收藏夹")), item.optInt("fav_state") == 1))
             }
         }
     }
@@ -2937,7 +2963,7 @@ internal object BiliApi {
 
     suspend fun favoriteSelection(bvid: String, cookie: String): FavoriteSelection = withContext(Dispatchers.IO) {
         val aid = videoView(bvid, cookie).optJSONObject("data")?.optLong("aid") ?: 0L
-        check(aid > 0L) { "无法获取视频信息" }
+        check(aid > 0L) { trOffMain("无法获取视频信息") }
         val user = profile(cookie)
         FavoriteSelection(aid, favoriteFolders(cookie, user.mid, aid))
     }
@@ -2949,7 +2975,7 @@ internal object BiliApi {
         if (add.isEmpty() && remove.isEmpty()) return@withContext
         val csrf = cookie.split(';').map { it.trim() }.firstOrNull { it.startsWith("bili_jct=") }
             ?.substringAfter('=').orEmpty()
-        check(csrf.isNotBlank()) { "登录已失效，请重新登录" }
+        check(csrf.isNotBlank()) { trOffMain("登录已失效，请重新登录") }
         val params = mapOf("rid" to selection.aid.toString(), "type" to "2",
             "add_media_ids" to add.joinToString(","), "del_media_ids" to remove.joinToString(","), "csrf" to csrf)
         val body = params.entries.joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, "UTF-8")}" }
@@ -2970,9 +2996,9 @@ internal object BiliApi {
         val stats = item.optJSONObject("cnt_info") ?: item.optJSONObject("stat")
         return VideoItem(
             id = bvid,
-            title = cleanHtml(item.optString("title")).ifBlank { "无标题视频" },
-            author = owner?.optString("name", "未知 UP 主") ?: item.optString("author", "未知 UP 主"),
-            description = cleanHtml(item.optString("intro").ifBlank { item.optString("desc") }).ifBlank { "暂无简介" },
+            title = cleanHtml(item.optString("title")).ifBlank { trOffMain("无标题视频") },
+            author = owner?.optString("name", trOffMain("未知 UP 主")) ?: item.optString("author", trOffMain("未知 UP 主")),
+            description = cleanHtml(item.optString("intro").ifBlank { item.optString("desc") }).ifBlank { trOffMain("暂无简介") },
             duration = formatDuration(item.optIntFlexible("duration")),
             views = formatCount(if (stats?.has("view") == true) stats.optIntFlexible("view") else stats?.optIntFlexible("play") ?: item.optIntFlexible("play")),
             date = formatRelativeDate(item.optLong("pubtime", item.optLong("pubdate", 0L))),
@@ -2989,7 +3015,7 @@ internal object BiliApi {
             .rethrowCancellation().getOrNull()
         UserProfile(
             mid = data.optLong("mid", 0L),
-            name = data.optString("uname", "哔哩哔哩用户"),
+            name = data.optString("uname", trOffMain("哔哩哔哩用户")),
             level = data.optInt("level_info", 0).takeIf { it > 0 } ?: data.optJSONObject("level_info")?.optInt("current_level", 0) ?: 0,
             following = stats?.optInt("following", -1) ?: -1,
             followers = stats?.optInt("follower", -1) ?: -1,
@@ -3028,7 +3054,7 @@ internal object BiliApi {
         val audioAddresses = mediaAddresses(dashItem)
         val dashUrl = audioAddresses.firstOrNull().orEmpty()
         val durl = PlaybackPolicy.mediaUrl(data.optJSONArray("durl")?.optJSONObject(0)?.optString("url").orEmpty(), emptyList())
-        if (videoUrl.isBlank() && durl.isBlank()) error("视频暂无可用的下载地址")
+        if (videoUrl.isBlank() && durl.isBlank()) error(trOffMain("视频暂无可用的下载地址"))
         val safeVideoUrl = videoUrl.ifBlank { durl }
         val safeAudioUrl = dashUrl.ifBlank { durl.ifBlank { videoUrl } }
         PlaybackSource(
@@ -3039,7 +3065,7 @@ internal object BiliApi {
     }
 
     suspend fun audioUrl(bvid: String, cookie: String, page: Int): String {
-        return playback(bvid, cookie, page).audioUrl.also { check(PlaybackPolicy.allows(it)) { "音频地址不可用" } }
+        return playback(bvid, cookie, page).audioUrl.also { check(PlaybackPolicy.allows(it)) { trOffMain("音频地址不可用") } }
     }
 
     private fun request(url: String, cookie: String, referer: String = REFERER, allowLoggedOut: Boolean = false, postBody: String? = null): JSONObject {
@@ -3065,12 +3091,12 @@ internal object BiliApi {
                 val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (responseCode !in 200..299) {
-                    throw BiliApiException("网络请求失败（$responseCode）")
+                    throw BiliApiException(trOffMain("网络请求失败（%s）", responseCode))
                 }
                 val json = JSONObject(body)
                 val apiCode = json.optInt("code", 0)
                 if (apiCode != 0 && !(allowLoggedOut && apiCode == -101)) {
-                    throw BiliApiException(json.optString("message").ifBlank { "哔哩哔哩接口暂不可用（$apiCode）" })
+                    throw BiliApiException(json.optString("message").ifBlank { trOffMain("哔哩哔哩接口暂不可用（%s）", apiCode) })
                 }
                 return json
             } catch (error: BiliApiException) {
@@ -3082,7 +3108,7 @@ internal object BiliApi {
                 connection.disconnect()
             }
         }
-        throw lastError ?: IOException("网络连接失败")
+        throw lastError ?: IOException(trOffMain("网络连接失败"))
     }
 }
 
@@ -3131,10 +3157,20 @@ private fun cleanHtml(value: String): String = value
     .replace("&#39;", "'")
     .trim()
 
-private fun formatCount(value: Int): String = when {
-    value >= 100_000_000 -> String.format(Locale.CHINA, "%.1f亿", value / 100_000_000f)
-    value >= 10_000 -> String.format(Locale.CHINA, "%.1f万", value / 10_000f)
-    else -> value.toString()
+private fun formatCount(value: Int): String {
+    if (currentUiLanguage() == AppLanguage.ENGLISH) {
+        return when {
+            value >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", value / 1_000_000_000f)
+            value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000f)
+            value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000f)
+            else -> value.toString()
+        }
+    }
+    return when {
+        value >= 100_000_000 -> String.format(Locale.CHINA, "%.1f亿", value / 100_000_000f)
+        value >= 10_000 -> String.format(Locale.CHINA, "%.1f万", value / 10_000f)
+        else -> value.toString()
+    }
 }
 
 private fun formatDuration(seconds: Int): String {
@@ -3151,13 +3187,13 @@ private fun formatMillis(value: Long): String {
 }
 
 private fun formatRelativeDate(timestamp: Long): String {
-    if (timestamp <= 0L) return "最新"
+    if (timestamp <= 0L) return trOffMain("最新")
     val elapsed = (System.currentTimeMillis() / 1000L - timestamp).coerceAtLeast(0L)
     return when {
-        elapsed < 3600L -> "刚刚"
-        elapsed < 86_400L -> "${elapsed / 3600L} 小时前"
-        elapsed < 2_592_000L -> "${elapsed / 86_400L} 天前"
-        else -> "近期"
+        elapsed < 3600L -> trOffMain("刚刚")
+        elapsed < 86_400L -> trOffMain("%d 小时前", elapsed / 3600L)
+        elapsed < 2_592_000L -> trOffMain("%d 天前", elapsed / 86_400L)
+        else -> trOffMain("近期")
     }
 }
 

@@ -46,8 +46,8 @@ internal fun FollowingScreen(
 ) {
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
-            Text("我的关注", color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
+            Text(tr("我的关注"), color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (isLoading && items.isNotEmpty()) {
                 CircularProgressIndicator(Modifier.size(18.dp), color = Signal, strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
@@ -58,12 +58,12 @@ internal fun FollowingScreen(
             isLoading && items.isEmpty() -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("正在加载关注列表…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("正在加载关注列表…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
                 if (items.isEmpty() && errorText.isBlank()) item {
-                    Text("还没有关注任何 UP 主", color = Muted, style = MaterialTheme.typography.bodyMedium,
+                    Text(tr("还没有关注任何 UP 主"), color = Muted, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(20.dp))
                 }
                 itemsIndexed(items, key = { _, up -> up.mid }) { _, up ->
@@ -79,14 +79,14 @@ internal fun FollowingScreen(
                                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                     if (up.official) {
                                         Spacer(Modifier.width(6.dp))
-                                        Text("认证", color = Signal, style = MaterialTheme.typography.labelMedium)
+                                        Text(tr("认证"), color = Signal, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(up.sign, color = Muted, style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(3.dp))
-                                Text("UID ${up.mid}", color = Dim, style = MaterialTheme.typography.labelMedium)
+                                Text(tr("UID %d", up.mid), color = Dim, style = MaterialTheme.typography.labelMedium)
                             }
                             Spacer(Modifier.width(8.dp))
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null,

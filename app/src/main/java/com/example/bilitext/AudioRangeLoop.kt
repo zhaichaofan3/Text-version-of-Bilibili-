@@ -35,12 +35,12 @@ internal object AudioRangePolicy {
     }
 
     fun error(startMs: Long?, endMs: Long?, duration: Long): String? = when {
-        startMs == null || endMs == null -> "请输入有效时间，例如 50:33 或 1:00:44"
-        duration <= 0 -> "音频时长尚未加载，请准备好音频后再设置"
-        startMs < 0 || endMs < 0 -> "时间不能小于零"
-        startMs >= endMs -> "结束时间必须晚于开始时间"
-        endMs - startMs < MIN_LENGTH_MS -> "循环区间至少为 1 秒"
-        endMs > duration -> "结束时间不能超过当前分集时长（${format(duration)}）"
+        startMs == null || endMs == null -> tr("请输入有效时间，例如 50:33 或 1:00:44")
+        duration <= 0 -> tr("音频时长尚未加载，请准备好音频后再设置")
+        startMs < 0 || endMs < 0 -> tr("时间不能小于零")
+        startMs >= endMs -> tr("结束时间必须晚于开始时间")
+        endMs - startMs < MIN_LENGTH_MS -> tr("循环区间至少为 1 秒")
+        endMs > duration -> tr("结束时间不能超过当前分集时长（%s）", format(duration))
         else -> null
     }
 

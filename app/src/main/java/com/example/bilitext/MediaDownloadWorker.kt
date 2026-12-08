@@ -54,7 +54,7 @@ class MediaDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
             downloadSlots.withPermit {
                 checkCurrent(entry)
                 folder.mkdirs()
-                store.update(key, entry.workId) { it.copy(status = DownloadStatus.DOWNLOADING, message = "正在获取下载地址") }
+                store.update(key, entry.workId) { it.copy(status = DownloadStatus.DOWNLOADING, message = trIn(applicationContext, "正在获取下载地址")) }
                 val cookie = applicationContext.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getString("cookie", "").orEmpty()
                 val source = BiliApi.playback(entry.bvid, cookie, entry.page)
                 val audio = File(folder, "audio.part")
@@ -64,7 +64,7 @@ class MediaDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
                     if (source.audioUrl != source.videoUrl) transferAny(listOf(source.audioUrl) + source.audioBackups, audio, entry, 70, 24)
                 } else transferAny(listOf(source.audioUrl) + source.audioBackups, audio, entry, 0, 94)
                 checkCurrent(entry)
-                store.update(key, entry.workId) { it.copy(progress = 95, message = "正在保存文件") }
+                store.update(key, entry.workId) { it.copy(progress = 95, message = trIn(applicationContext, "正在保存文件")) }
                 val output = File(folder, "output.${entry.kind.extension}")
                 mux(if (entry.kind == DownloadKind.VIDEO) listOf(video, audio).filter { it.isFile } else listOf(audio), output, entry)
                 checkCurrent(entry)
@@ -80,7 +80,7 @@ class MediaDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
                 store.update(key, entry.workId) {
                     if (it.status == DownloadStatus.READY) it else it.copy(
                         status = if (explicitlyCancelled) DownloadStatus.CANCELLED else DownloadStatus.QUEUED,
-                        message = if (explicitlyCancelled) "已取消，可重新下载" else "等待网络恢复后继续下载")
+                        message = if (explicitlyCancelled) trIn(applicationContext, "已取消，可重新下载") else trIn(applicationContext, "等待网络恢复后继续下载"))
                 }
                 if (explicitlyCancelled || store.find(key)?.workId != entry.workId) folder.deleteRecursively()
             }
@@ -94,7 +94,7 @@ class MediaDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
             }
             val retry = error is IOException && error !is BiliApiException && runAttemptCount < 2
             store.update(key, entry.workId) { it.copy(status = if (retry) DownloadStatus.QUEUED else DownloadStatus.FAILED,
-                message = if (retry) "连接中断，等待自动重试" else "下载失败，请检查网络、账号权限或存储空间后重试") }
+                message = if (retry) trIn(applicationContext, "连接中断，等待自动重试") else trIn(applicationContext, "下载失败，请检查网络、账号权限或存储空间后重试")) }
             if (!retry) folder.deleteRecursively()
             if (retry) Result.retry() else Result.failure()
         }
@@ -152,7 +152,7 @@ class MediaDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
                         if (now - lastProgressAt > 700) {
                             lastProgressAt = now
                             val percent = startPercent + if (total > 0) (downloaded * span / total).toInt().coerceIn(0, span) else 0
-                            store.update(entry.id, entry.workId) { it.copy(progress = percent, bytes = downloaded, message = "正在下载${entry.kind.label} · $percent%") }
+                            store.update(entry.id, entry.workId) { it.copy(progress = percent, bytes = downloaded, message = trIn(applicationContext, "正在下载%s · %s", trIn(applicationContext, entry.kind.label), "$percent%")) }
                             setForeground(notification(entry, percent))
                         }
                     }
@@ -214,13 +214,13 @@ class MediaDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
 
     private fun notification(entry: DownloadEntry, progress: Int): ForegroundInfo {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("downloads", "下载缓存", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel("downloads", trIn(applicationContext, "下载缓存"), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(applicationContext, 0, Intent(applicationContext, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(applicationContext, "downloads")
-            .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("正在下载${entry.kind.label}")
+            .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(trIn(applicationContext, "正在下载%s", trIn(applicationContext, entry.kind.label)))
             .setContentText("${entry.title} · P${entry.page}").setContentIntent(open)
             .setProgress(100, progress, progress == 0).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "取消", WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, trIn(applicationContext, "取消"), WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
         val notificationId = 2000 + (id.hashCode() and 0x3fffffff)
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else ForegroundInfo(notificationId, notification)

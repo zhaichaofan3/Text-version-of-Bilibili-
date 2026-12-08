@@ -104,7 +104,7 @@ internal class DownloadStore private constructor(private val context: android.ap
             .setInputData(workDataOf("downloadId" to id))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS).build()
-        val entry = DownloadEntry(id, video.id, video.title, video.author, page, partTitle, kind, request.id.toString())
+        val entry = DownloadEntry(id, video.id, video.title, video.author, page, partTitle, kind, request.id.toString(), message = trIn(context, "等待下载"))
         write(listOf(entry) + entries.value.filterNot { it.id == id })
         WorkManager.getInstance(context).enqueueUniqueWork("download:$id", ExistingWorkPolicy.REPLACE, request)
         return id
@@ -112,7 +112,7 @@ internal class DownloadStore private constructor(private val context: android.ap
 
     @Synchronized fun cancel(entry: DownloadEntry) {
         if (find(entry.id)?.let { it.workId == entry.workId && it.status in setOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING) } != true) return
-        update(entry.id, entry.workId) { it.copy(status = DownloadStatus.CANCELLED, message = "已取消，可重新下载") }
+        update(entry.id, entry.workId) { it.copy(status = DownloadStatus.CANCELLED, message = trIn(context, "已取消，可重新下载")) }
         WorkManager.getInstance(context).cancelWorkById(UUID.fromString(entry.workId))
     }
 
@@ -128,8 +128,8 @@ internal class DownloadStore private constructor(private val context: android.ap
         val entry = entries.value.firstOrNull { it.workId == info.id.toString() } ?: return
         if (entry.status !in setOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING)) return
         when (info.state) {
-            androidx.work.WorkInfo.State.CANCELLED -> update(entry.id, entry.workId) { it.copy(status = DownloadStatus.CANCELLED, message = "已取消，可重新下载") }
-            androidx.work.WorkInfo.State.FAILED, androidx.work.WorkInfo.State.SUCCEEDED -> update(entry.id, entry.workId) { it.copy(status = DownloadStatus.FAILED, message = "下载未完成，请重试") }
+            androidx.work.WorkInfo.State.CANCELLED -> update(entry.id, entry.workId) { it.copy(status = DownloadStatus.CANCELLED, message = trIn(context, "已取消，可重新下载")) }
+            androidx.work.WorkInfo.State.FAILED, androidx.work.WorkInfo.State.SUCCEEDED -> update(entry.id, entry.workId) { it.copy(status = DownloadStatus.FAILED, message = trIn(context, "下载未完成，请重试")) }
             else -> Unit
         }
     }
@@ -139,7 +139,7 @@ internal class DownloadStore private constructor(private val context: android.ap
         if (current?.workId != entry.workId || current.status == DownloadStatus.CANCELLED) return false
         val destination = DownloadPaths.child(root, "${entry.id}_${entry.workId}.${entry.kind.extension}")
         check(staging.renameTo(destination)) { "缓存保存失败" }
-        update(entry.id, entry.workId) { it.copy(status = DownloadStatus.READY, progress = 100, bytes = destination.length(), fileName = destination.name, message = "已完成") }
+        update(entry.id, entry.workId) { it.copy(status = DownloadStatus.READY, progress = 100, bytes = destination.length(), fileName = destination.name, message = trIn(context, "已完成")) }
         return true
     }
 

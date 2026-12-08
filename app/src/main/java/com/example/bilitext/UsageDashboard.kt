@@ -33,39 +33,39 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
             loading = true; error = ""
             try { videos = BiliApi.watchLater(cookie) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = "稍后再看暂时无法加载" }
+            catch (_: Exception) { error = tr("稍后再看暂时无法加载") }
             finally { loading = false }
             awaitCancellation()
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (options.usage || options.categories) item(key = "overview") {
-            Text("你的使用概览", color = Ink, style = MaterialTheme.typography.titleLarge)
+            Text(tr("你的使用概览"), color = Ink, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(5.dp))
-            Text("本机累计 · 从本次更新开始记录", color = Dim, style = MaterialTheme.typography.labelMedium)
+            Text(tr("本机累计 · 从本次更新开始记录"), color = Dim, style = MaterialTheme.typography.labelMedium)
         }
         if (options.usage) item(key = "usage") {
             DashboardPanel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text("使用时长", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Text(tr("使用时长"), color = Muted, style = MaterialTheme.typography.labelMedium)
                         Text(usageDuration(statistics.usageMs), color = Ink, style = MaterialTheme.typography.titleLarge)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("听音频时长", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Text(tr("听音频时长"), color = Muted, style = MaterialTheme.typography.labelMedium)
                         Text(usageDuration(statistics.audioMs), color = Signal, style = MaterialTheme.typography.titleLarge)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("使用时长按前台停留计算；听音频只统计实际播放，包含后台和离线播放。", color = Dim, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("使用时长按前台停留计算；听音频只统计实际播放，包含后台和离线播放。"), color = Dim, style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (options.categories) item(key = "categories") {
             DashboardPanel {
-                Text("最常看的分类", color = Ink, style = MaterialTheme.typography.titleMedium)
+                Text(tr("最常看的分类"), color = Ink, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 val categories = statistics.favoriteCategories.take(3)
-                if (categories.isEmpty()) Text("还没有观看记录，播放视频后会显示。", color = Muted)
+                if (categories.isEmpty()) Text(tr("还没有观看记录，播放视频后会显示。"), color = Muted)
                 else categories.forEachIndexed { index, (category, time) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${index + 1}", color = Dim, modifier = Modifier.width(24.dp))
@@ -75,27 +75,27 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                     }
                 }
                 Spacer(Modifier.height(5.dp))
-                Text("按实际视频观看时长排序，暂停不计入。", color = Dim, style = MaterialTheme.typography.labelMedium)
+                Text(tr("按实际视频观看时长排序，暂停不计入。"), color = Dim, style = MaterialTheme.typography.labelMedium)
             }
         }
         if (options.watchLater) {
             item(key = "watch_later_title") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("稍后再看", color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    if (cookie.isNotBlank()) TextButton(onClick = onOpenWatchLater) { Text("查看全部") }
+                    Text(tr("稍后再看"), color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    if (cookie.isNotBlank()) TextButton(onClick = onOpenWatchLater) { Text(tr("查看全部")) }
                 }
             }
             when {
                 cookie.isBlank() -> item { DashboardPanel {
-                    Text("登录后展示你的稍后再看视频。", color = Muted)
-                    TextButton(onClick = onLogin) { Text("登录账号") }
+                    Text(tr("登录后展示你的稍后再看视频。"), color = Muted)
+                    TextButton(onClick = onLogin) { Text(tr("登录账号")) }
                 } }
                 loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 error.isNotEmpty() -> item { DashboardPanel {
                     Text(error, color = Warning)
-                    TextButton(onClick = { refresh++ }) { Text("重试") }
+                    TextButton(onClick = { refresh++ }) { Text(tr("重试")) }
                 } }
-                videos.isEmpty() -> item { Text("暂时没有稍后再看视频", color = Muted) }
+                videos.isEmpty() -> item { Text(tr("暂时没有稍后再看视频"), color = Muted) }
                 else -> itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
                     val withCover = options.covers && video.cover.isNotBlank()
                     Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),

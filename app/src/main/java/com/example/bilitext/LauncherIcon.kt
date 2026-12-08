@@ -116,9 +116,9 @@ internal fun LauncherIconSettings(
     onSelect: (LauncherIconStyle) -> Unit
 ) {
     Column {
-        Text("应用图标", color = Signal, style = MaterialTheme.typography.titleLarge)
+        Text(tr("应用图标"), color = Signal, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
-        Text("选择桌面上的图标样式，返回桌面后生效；部分桌面可能需要几秒才会刷新。",
+        Text(tr("选择桌面上的图标样式，返回桌面后生效；部分桌面可能需要几秒才会刷新。"),
             color = Muted, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(12.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -146,9 +146,9 @@ internal fun LauncherIconSettings(
                             modifier = Modifier.fillMaxSize())
                     }
                     Spacer(Modifier.height(7.dp))
-                    Text(option.label, color = if (active) Ink else Muted,
+                    Text(tr(option.label), color = if (active) Ink else Muted,
                         style = MaterialTheme.typography.labelMedium)
-                    Text(if (active) "使用中" else option.description,
+                    Text(if (active) tr("使用中") else tr(option.description),
                         color = if (active) Signal else Muted,
                         style = MaterialTheme.typography.labelMedium)
                 }

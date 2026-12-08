@@ -32,7 +32,7 @@ internal fun pinAuthorShortcut(activity: Activity, mid: Long, name: String): Pin
         putExtra(EXTRA_AUTHOR_NAME, name)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     }
-    val label = name.trim().ifBlank { "UP 主主页" }
+    val label = name.trim().ifBlank { tr("UP 主主页") }
     val requested = runCatching {
         manager.requestPinShortcut(
             ShortcutInfo.Builder(activity, shortcutId)

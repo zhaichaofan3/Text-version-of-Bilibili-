@@ -46,8 +46,8 @@ internal fun RecommendationFeed(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("推荐视频", color = Ink, style = MaterialTheme.typography.titleLarge)
-                Text("${recommendationSourceLabel(source)} · 可随时换一批", color = Dim,
+                Text(tr("推荐视频"), color = Ink, style = MaterialTheme.typography.titleLarge)
+                Text(tr("%s · 可随时换一批", recommendationSourceLabel(source)), color = Dim,
                     style = MaterialTheme.typography.labelMedium)
             }
             if (isLoading) {
@@ -57,7 +57,7 @@ internal fun RecommendationFeed(
                     Icon(Icons.Default.Refresh, contentDescription = null, tint = Signal,
                         modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("换一批", color = Ink)
+                    Text(tr("换一批"), color = Ink)
                 }
             }
         }
@@ -65,7 +65,7 @@ internal fun RecommendationFeed(
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(errorText, color = Warning, style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f))
-                TextButton(onClick = onRefresh) { Text("重试") }
+                TextButton(onClick = onRefresh) { Text(tr("重试")) }
             }
         }
         when {
@@ -75,7 +75,7 @@ internal fun RecommendationFeed(
             ) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("正在加载推荐…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("正在加载推荐…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             videos.isEmpty() -> Text(recommendationEmptyMessage(source), color = Muted,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))

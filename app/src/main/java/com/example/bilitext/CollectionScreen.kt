@@ -36,16 +36,16 @@ internal fun CollectionVideosScreen(
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink)
             }
             Column(Modifier.weight(1f)) {
                 Text(title, color = Ink, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val subtitle = buildString {
-                    if (kindLabel.isNotBlank()) append(kindLabel)
+                    if (kindLabel.isNotBlank()) append(tr(kindLabel))
                     if (count > 0) {
                         if (isNotEmpty()) append(" · ")
-                        append("$count 个视频")
+                        append(tr("%d 个视频", count))
                     }
                 }
                 if (subtitle.isNotBlank()) Text(subtitle, color = Dim, style = MaterialTheme.typography.labelMedium)
@@ -59,12 +59,12 @@ internal fun CollectionVideosScreen(
             ) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("正在加载合集内容…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("正在加载合集内容…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
                 if (videos.isEmpty() && errorText.isBlank()) item {
-                    Text("这个合集暂时没有视频", color = Muted, style = MaterialTheme.typography.bodyMedium,
+                    Text(tr("这个合集暂时没有视频"), color = Muted, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(20.dp))
                 }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->

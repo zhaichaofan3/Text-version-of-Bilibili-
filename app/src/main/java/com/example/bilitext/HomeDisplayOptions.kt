@@ -67,58 +67,58 @@ internal fun HomeDisplaySettings(
     onChanged: (HomeDisplayOptions) -> Unit
 ) {
     Column {
-        Text("视频列表", color = Signal, style = MaterialTheme.typography.titleLarge)
+        Text(tr("视频列表"), color = Signal, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
-        Text("控制搜索结果、收藏、稍后再看和推荐列表的展示方式。",
+        Text(tr("控制搜索结果、收藏、稍后再看和推荐列表的展示方式。"),
             color = Muted, style = MaterialTheme.typography.bodyMedium)
-        HomeDisplaySwitch("显示视频封面", "在视频列表左侧显示封面图；关闭时保持纯文字列表。",
+        HomeDisplaySwitch(tr("显示视频封面"), tr("在视频列表左侧显示封面图；关闭时保持纯文字列表。"),
             options.covers) { onChanged(options.copy(covers = it).normalized()) }
         Spacer(Modifier.height(20.dp))
         HorizontalDivider(color = Line)
         Spacer(Modifier.height(22.dp))
-        Text("首屏显示", color = Signal, style = MaterialTheme.typography.titleLarge)
+        Text(tr("首屏显示"), color = Signal, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
-        Text("分别选择要显示的内容。开启推荐视频会关闭使用统计、常看分类和稍后再看预览。",
+        Text(tr("分别选择要显示的内容。开启推荐视频会关闭使用统计、常看分类和稍后再看预览。"),
             color = Muted, style = MaterialTheme.typography.bodyMedium)
-        HomeDisplaySwitch("推荐视频", "首页展示推荐视频，可随时换一批；开启后会关闭下面三项。",
+        HomeDisplaySwitch(tr("推荐视频"), tr("首页展示推荐视频，可随时换一批；开启后会关闭下面三项。"),
             options.recommend) {
             onChanged(options.copy(recommend = it, usage = false, categories = false, watchLater = false).normalized())
         }
-        HomeDisplaySwitch("使用统计", "应用使用时长和听音频时长", options.usage,
+        HomeDisplaySwitch(tr("使用统计"), tr("应用使用时长和听音频时长"), options.usage,
             enabled = !options.recommend) { onChanged(options.copy(usage = it).normalized()) }
-        HomeDisplaySwitch("常看分类", "按实际观看时长排序的视频分类", options.categories,
+        HomeDisplaySwitch(tr("常看分类"), tr("按实际观看时长排序的视频分类"), options.categories,
             enabled = !options.recommend) { onChanged(options.copy(categories = it).normalized()) }
-        HomeDisplaySwitch("稍后再看预览", "展示全部视频，可向下滚动查看", options.watchLater,
+        HomeDisplaySwitch(tr("稍后再看预览"), tr("展示全部视频，可向下滚动查看"), options.watchLater,
             enabled = !options.recommend) { onChanged(options.copy(watchLater = it).normalized()) }
         if (options.recommend) {
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = Line)
             Spacer(Modifier.height(16.dp))
-            Text("推荐来源", color = Ink, style = MaterialTheme.typography.titleMedium)
+            Text(tr("推荐来源"), color = Ink, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
-            Text("关注和指定 UP 需要登录账号。", color = Dim, style = MaterialTheme.typography.labelMedium)
-            SourceOption("综合推荐", "使用 B 站个性化推荐，接口异常时回退到热门", options.recommendSource == RecommendationSource.ALL) {
+            Text(tr("关注和指定 UP 需要登录账号。"), color = Dim, style = MaterialTheme.typography.labelMedium)
+            SourceOption(tr("综合推荐"), tr("使用 B 站个性化推荐，接口异常时回退到热门"), options.recommendSource == RecommendationSource.ALL) {
                 onChanged(options.copy(recommendSource = RecommendationSource.ALL))
             }
-            SourceOption("只看关注", "只展示我关注的 UP 主的最近投稿", options.recommendSource == RecommendationSource.FOLLOWING) {
+            SourceOption(tr("只看关注"), tr("只展示我关注的 UP 主的最近投稿"), options.recommendSource == RecommendationSource.FOLLOWING) {
                 onChanged(options.copy(recommendSource = RecommendationSource.FOLLOWING))
             }
-            SourceOption("指定 UP", "只展示我选择的几个 UP 主的视频", options.recommendSource == RecommendationSource.SELECTED) {
+            SourceOption(tr("指定 UP"), tr("只展示我选择的几个 UP 主的视频"), options.recommendSource == RecommendationSource.SELECTED) {
                 onChanged(options.copy(recommendSource = RecommendationSource.SELECTED))
             }
             if (options.recommendSource == RecommendationSource.SELECTED) {
                 Row(Modifier.fillMaxWidth().clickable(onClick = onOpenRecommendationUps).padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("选择 UP 主", color = Ink, style = MaterialTheme.typography.titleMedium)
-                        Text(if (selectedRecommendationCount > 0) "已选择 $selectedRecommendationCount 个（最多 20 个）"
-                        else "尚未选择，点此添加", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("选择 UP 主"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(if (selectedRecommendationCount > 0) tr("已选择 %d 个（最多 20 个）", selectedRecommendationCount)
+                        else tr("尚未选择，点此添加"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text("修改", color = Signal, style = MaterialTheme.typography.labelMedium)
+                    Text(tr("修改"), color = Signal, style = MaterialTheme.typography.labelMedium)
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text("推荐视频开启时，使用统计、常看分类和稍后再看预览暂不显示；关闭推荐后可重新开启。",
+            Text(tr("推荐视频开启时，使用统计、常看分类和稍后再看预览暂不显示；关闭推荐后可重新开启。"),
                 color = Signal, style = MaterialTheme.typography.labelMedium)
         }
     }

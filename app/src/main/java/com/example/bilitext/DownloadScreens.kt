@@ -44,23 +44,23 @@ internal fun DownloadChooser(video: VideoItem, page: Int, partTitle: String, onD
     val context = LocalContext.current
     var error by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
-        title = { Text("下载当前分集", color = Ink) },
+        title = { Text(tr("下载当前分集"), color = Ink) },
         text = {
             Column {
                 Text("P$page · $partTitle", color = Muted)
                 Spacer(Modifier.height(12.dp))
-                Text("视频保存为 MP4，音频保存为 M4A。下载完成后可离线播放，也可另存到手机目录。", color = Muted)
+                Text(tr("视频保存为 MP4，音频保存为 M4A。下载完成后可离线播放，也可另存到手机目录。"), color = Muted)
                 Spacer(Modifier.height(12.dp))
                 DownloadKind.entries.forEach { kind ->
                     Button(onClick = {
                         runCatching { DownloadStore.get(context).enqueue(video, page, partTitle, kind) }
                             .onSuccess { onDismiss(); onOpenDownloads() }
-                            .onFailure { error = "暂时无法添加下载，请重试" }
-                    }, modifier = Modifier.fillMaxWidth()) { Text(if (kind == DownloadKind.VIDEO) "下载视频（含声音）" else "仅下载音频") }
+                            .onFailure { error = tr("暂时无法添加下载，请重试") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (kind == DownloadKind.VIDEO) tr("下载视频（含声音）") else tr("仅下载音频")) }
                 }
                 if (error.isNotEmpty()) Text(error, color = Warning)
             }
-        }, confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+        }, confirmButton = { TextButton(onClick = onDismiss) { Text(tr("取消")) } })
 }
 
 @Composable
@@ -93,7 +93,7 @@ internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, auto
                     output.use { target -> file.inputStream().use { it.copyTo(target) } }
                 }.isSuccess }
                 exporting = false
-                Toast.makeText(context, if (success) "已保存到所选位置" else "保存失败，请检查目标目录空间后重试", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, if (success) tr("已保存到所选位置") else tr("保存失败，请检查目标目录空间后重试"), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -106,23 +106,23 @@ internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, auto
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Ink) }
-            Text("下载缓存", color = Ink, style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = Ink) }
+            Text(tr("下载缓存"), color = Ink, style = MaterialTheme.typography.titleMedium)
         }
         HorizontalDivider(color = Line)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("全部", "视频", "音频").forEach { label ->
-                FilterChip(selected = filter == label, onClick = { filter = label }, label = { Text(label) })
+                FilterChip(selected = filter == label, onClick = { filter = label }, label = { Text(tr(label)) })
             }
         }
         if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
         val filtered = entries.filter { filter == "全部" || it.kind.label == filter }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (filtered.isEmpty()) item { Text("暂无下载。在视频详情页选择“下载当前分集”，可保存视频或仅保存音频。", color = Muted) }
+            if (filtered.isEmpty()) item { Text(tr("暂无下载。在视频详情页选择“下载当前分集”，可保存视频或仅保存音频。"), color = Muted) }
             items(filtered, key = { it.id }) { entry ->
                 Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(10.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("${entry.kind.label} · ${entry.message}", color = if (entry.status == DownloadStatus.FAILED) Warning else Signal,
+                        Text("${tr(entry.kind.label)} · ${tr(entry.message)}", color = if (entry.status == DownloadStatus.FAILED) Warning else Signal,
                             style = MaterialTheme.typography.labelMedium)
                         Spacer(Modifier.height(7.dp))
                         Text(entry.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -134,33 +134,33 @@ internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, auto
                         Text(formatDownloadSize(entry.bytes), color = Dim, style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (entry.status == DownloadStatus.READY) {
-                                TextButton(enabled = store.file(entry) != null, onClick = { if (entry.kind == DownloadKind.VIDEO) { onBeforeVideo(); videoId = entry.id } else onPlayAudio(entry, 0L, 1f) }) { Text("播放") }
-                                if (entry.kind == DownloadKind.VIDEO) TextButton(onClick = { onPlayAudio(entry, 0L, 1f) }) { Text("听音频") }
+                                TextButton(enabled = store.file(entry) != null, onClick = { if (entry.kind == DownloadKind.VIDEO) { onBeforeVideo(); videoId = entry.id } else onPlayAudio(entry, 0L, 1f) }) { Text(tr("播放")) }
+                                if (entry.kind == DownloadKind.VIDEO) TextButton(onClick = { onPlayAudio(entry, 0L, 1f) }) { Text(tr("听音频")) }
                                 TextButton(enabled = !exporting && exportId == null && store.file(entry) != null, onClick = {
                                     exportId = entry.id
                                     runCatching { export.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                                         addCategory(Intent.CATEGORY_OPENABLE); type = entry.kind.mime
                                         putExtra(Intent.EXTRA_TITLE, DownloadPaths.exportName(entry))
-                                    }) }.onFailure { exportId = null; Toast.makeText(context, "无法打开保存位置", Toast.LENGTH_SHORT).show() }
-                                }) { Text("另存为") }
+                                    }) }.onFailure { exportId = null; Toast.makeText(context, tr("无法打开保存位置"), Toast.LENGTH_SHORT).show() }
+                                }) { Text(tr("另存为")) }
                             } else if (entry.status in setOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING)) {
-                                TextButton(onClick = { store.cancel(entry) }) { Text("取消") }
+                                TextButton(onClick = { store.cancel(entry) }) { Text(tr("取消")) }
                             } else {
-                                TextButton(onClick = { store.enqueue(entry.video(), entry.page, entry.partTitle, entry.kind) }) { Text("重试") }
+                                TextButton(onClick = { store.enqueue(entry.video(), entry.page, entry.partTitle, entry.kind) }) { Text(tr("重试")) }
                             }
-                            TextButton(enabled = !exporting, onClick = { deleteId = entry.id }) { Text("删除") }
+                            TextButton(enabled = !exporting, onClick = { deleteId = entry.id }) { Text(tr("删除")) }
                         }
-                        if (entry.status == DownloadStatus.READY && store.file(entry) == null) Text("缓存文件已丢失，请删除后重新下载", color = Warning)
+                        if (entry.status == DownloadStatus.READY && store.file(entry) == null) Text(tr("缓存文件已丢失，请删除后重新下载"), color = Warning)
                     }
                 }
             }
-            item { Text("缓存保存在应用内，卸载应用会清除。需要长期保存，请使用“另存为”。", color = Dim, style = MaterialTheme.typography.bodyMedium) }
+            item { Text(tr("缓存保存在应用内，卸载应用会清除。需要长期保存，请使用“另存为”。"), color = Dim, style = MaterialTheme.typography.bodyMedium) }
         }
     }
     deleteId?.let { id -> AlertDialog(onDismissRequest = { deleteId = null }, containerColor = Panel,
-        title = { Text("删除这项缓存？") }, text = { Text("只删除应用内的缓存，已另存的文件会保留。") },
-        confirmButton = { TextButton(onClick = { entries.firstOrNull { it.id == id }?.let { entry -> scope.launch { withContext(Dispatchers.IO) { store.delete(entry) } } }; deleteId = null }) { Text("删除") } },
-        dismissButton = { TextButton(onClick = { deleteId = null }) { Text("取消") } }) }
+        title = { Text(tr("删除这项缓存？")) }, text = { Text(tr("只删除应用内的缓存，已另存的文件会保留。")) },
+        confirmButton = { TextButton(onClick = { entries.firstOrNull { it.id == id }?.let { entry -> scope.launch { withContext(Dispatchers.IO) { store.delete(entry) } } }; deleteId = null }) { Text(tr("删除")) } },
+        dismissButton = { TextButton(onClick = { deleteId = null }) { Text(tr("取消")) } }) }
 }
 
 @Composable
@@ -205,7 +205,7 @@ private fun CachedVideoScreen(entry: DownloadEntry, onBack: () -> Unit, autoBack
     }
     DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) player.pause() }
-        val listener = object : Player.Listener { override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) { error = "本地视频播放失败" } }
+        val listener = object : Player.Listener { override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) { error = tr("本地视频播放失败") } }
         lifecycle.addObserver(observer); player.addListener(listener)
         onDispose { lifecycle.removeObserver(observer); player.removeListener(listener); player.release() }
     }
@@ -218,8 +218,8 @@ private fun CachedVideoScreen(entry: DownloadEntry, onBack: () -> Unit, autoBack
     }
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Ink) }
-            Text("离线视频", color = Ink)
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = Ink) }
+            Text(tr("离线视频"), color = Ink)
         }
         Text(entry.title, color = Ink, modifier = Modifier.padding(horizontal = 20.dp))
         Text(entry.label, color = Muted, modifier = Modifier.padding(20.dp))

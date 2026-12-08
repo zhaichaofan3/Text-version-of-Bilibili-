@@ -54,14 +54,14 @@ internal fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
         if (!alive || finished || checking || page?.released != false) return
         val cookie = candidate()
         if (!LoginPolicy.hasSession(cookie)) {
-            if (force) sessionNotice = "请先在下方完成网页登录，完成后会自动确认"
+            if (force) sessionNotice = tr("请先在下方完成网页登录，完成后会自动确认")
             return
         }
         val attemptGate = gate
         if (!attemptGate.begin(cookie, SystemClock.elapsedRealtime(), force)) return
         val attemptEpoch = epoch
         checking = true
-        sessionNotice = "正在确认登录状态…"
+        sessionNotice = tr("正在确认登录状态…")
         scope.launch {
             val result = LoginSessionValidator.validate(cookie)
             if (!alive || attemptEpoch != epoch || finished) return@launch
@@ -76,9 +76,9 @@ internal fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
                 withContext(Dispatchers.IO) { runCatching { CookieManager.getInstance().flush() } }
                 if (alive && attemptEpoch == epoch) complete(currentCookie)
             } else sessionNotice = when {
-                !stillCurrent -> "登录状态正在更新…"
-                result == LoginValidation.LOGGED_OUT -> "会话尚未生效，请继续完成登录或验证"
-                else -> "暂时无法确认登录，页面已保留，可稍后点击“检查登录状态”"
+                !stillCurrent -> tr("登录状态正在更新…")
+                result == LoginValidation.LOGGED_OUT -> tr("会话尚未生效，请继续完成登录或验证")
+                else -> tr("暂时无法确认登录，页面已保留，可稍后点击“检查登录状态”")
             }
         }
     }
@@ -99,7 +99,7 @@ internal fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
             while (true) {
                 checkSession()
                 if (loading && !checking && SystemClock.elapsedRealtime() - loadStartedAt > 25_000 && pageError.isBlank()) {
-                    pageError = "页面加载较慢，可以继续等待或重新打开"
+                    pageError = tr("页面加载较慢，可以继续等待或重新打开")
                 }
                 delay(750L)
             }
@@ -109,21 +109,21 @@ internal fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(Canvas).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { epoch++; alive = false; page?.takeIf { !it.released }?.stopLoading(); onClose() }) {
-                Icon(Icons.Default.Close, "关闭", tint = Ink)
+                Icon(Icons.Default.Close, tr("关闭"), tint = Ink)
             }
             Column(Modifier.weight(1f)) {
-                Text("官方登录", color = Ink, style = MaterialTheme.typography.titleMedium)
-                Text(if (checking) "正在确认账号…" else "哔哩哔哩账号", color = Muted, style = MaterialTheme.typography.labelMedium)
+                Text(tr("官方登录"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                Text(if (checking) tr("正在确认账号…") else tr("哔哩哔哩账号"), color = Muted, style = MaterialTheme.typography.labelMedium)
             }
-            Icon(Icons.Default.Lock, "安全连接", tint = Signal, modifier = Modifier.padding(end = 12.dp).size(18.dp))
+            Icon(Icons.Default.Lock, tr("安全连接"), tint = Signal, modifier = Modifier.padding(end = 12.dp).size(18.dp))
         }
         HorizontalDivider(color = Line)
         if (loading) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
         if (pageError.isNotEmpty()) Text(pageError, color = Warning, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         if (sessionNotice.isNotEmpty()) Text(sessionNotice, color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(enabled = !checking && !finished, onClick = { checkSession(true) }) { Text("检查登录状态") }
-            TextButton(enabled = !finished, onClick = ::reopen) { Text("重新打开") }
+            TextButton(enabled = !checking && !finished, onClick = { checkSession(true) }) { Text(tr("检查登录状态")) }
+            TextButton(enabled = !finished, onClick = ::reopen) { Text(tr("重新打开")) }
         }
         key(instance) {
             AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { context ->
@@ -156,7 +156,7 @@ internal fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
                             if (!alive || released || finished || url == null || url == "about:blank") return
                             if (!guard.visit(url, SystemClock.elapsedRealtime())) {
                                 stopLoading(); loading = false
-                                pageError = "页面反复跳转，已暂停加载。请点击“重新打开”后继续登录"
+                                pageError = tr("页面反复跳转，已暂停加载。请点击“重新打开”后继续登录")
                                 checkSession(); return
                             }
                             loading = true; progress = 0; loadStartedAt = SystemClock.elapsedRealtime()
@@ -170,21 +170,21 @@ internal fun LoginWebScreen(onClose: () -> Unit, onLoggedIn: (String) -> Unit) {
                         }
                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                             if (alive && !released && !finished && request?.isForMainFrame == true && error?.errorCode != ERROR_UNSUPPORTED_SCHEME) {
-                                loading = false; pageError = "登录页面加载失败，已保留会话，请检查网络后重新打开"
+                                loading = false; pageError = tr("登录页面加载失败，已保留会话，请检查网络后重新打开")
                             }
                         }
                         override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
                             if (alive && !released && !finished && request?.isForMainFrame == true) {
-                                loading = false; pageError = "登录页面暂不可用（${response?.statusCode}），可稍后重新打开"
+                                loading = false; pageError = tr("登录页面暂不可用（%s），可稍后重新打开", response?.statusCode)
                             }
                         }
                         override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                             handler?.cancel()
-                            if (alive && !released && !finished) { loading = false; pageError = "安全连接失败，请检查网络和手机时间后重新打开" }
+                            if (alive && !released && !finished) { loading = false; pageError = tr("安全连接失败，请检查网络和手机时间后重新打开") }
                         }
                         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                             release(rendererGone = true)
-                            if (alive && !finished) { loading = false; pageError = "登录页面已停止，点击“重新打开”恢复，会话会保留" }
+                            if (alive && !finished) { loading = false; pageError = tr("登录页面已停止，点击“重新打开”恢复，会话会保留") }
                             return true
                         }
                     }

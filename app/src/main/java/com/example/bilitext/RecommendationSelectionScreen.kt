@@ -60,24 +60,24 @@ internal fun RecommendationSelectionScreen(
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Ink) }
-            Text("选择 UP 主", color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text("已选 ${draft.size}/$MAX_RECOMMENDATION_UPS", color = Signal, style = MaterialTheme.typography.labelMedium)
-            TextButton(onClick = { onSave(draft) }) { Text("保存", color = Signal) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
+            Text(tr("选择 UP 主"), color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(tr("已选 %d/%d", draft.size, MAX_RECOMMENDATION_UPS), color = Signal, style = MaterialTheme.typography.labelMedium)
+            TextButton(onClick = { onSave(draft) }) { Text(tr("保存"), color = Signal) }
         }
         HorizontalDivider(color = Line)
-        Text("首页“指定 UP”推荐只会展示这里选中的 UP 主视频。可以多选，最多 $MAX_RECOMMENDATION_UPS 个。",
+        Text(tr("首页“指定 UP”推荐只会展示这里选中的 UP 主视频。可以多选，最多 %d 个。", MAX_RECOMMENDATION_UPS),
             color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             singleLine = true,
-            placeholder = { Text("在已加载的关注中筛选", color = Dim) },
+            placeholder = { Text(tr("在已加载的关注中筛选"), color = Dim) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Muted) },
             trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                    Icon(Icons.Default.Close, contentDescription = "清除筛选", tint = Muted)
+                    Icon(Icons.Default.Close, contentDescription = tr("清除筛选"), tint = Muted)
                 }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -96,16 +96,16 @@ internal fun RecommendationSelectionScreen(
             isLoading && ups.isEmpty() -> Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Signal, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("正在加载关注列表…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("正在加载关注列表…"), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
                 if (ups.isEmpty() && errorText.isBlank()) item {
-                    Text("还没有关注任何 UP 主", color = Muted, style = MaterialTheme.typography.bodyMedium,
+                    Text(tr("还没有关注任何 UP 主"), color = Muted, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(20.dp))
                 }
                 if (filtered.isEmpty() && query.isNotBlank()) item {
-                    Text("已加载的关注中没有匹配的 UP 主，可先加载更多", color = Muted,
+                    Text(tr("已加载的关注中没有匹配的 UP 主，可先加载更多"), color = Muted,
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
                 }
                 items(filtered, key = { it.mid }) { up ->
@@ -115,7 +115,7 @@ internal fun RecommendationSelectionScreen(
                             .toggleable(value = checked, role = Role.Checkbox, onValueChange = { next ->
                                 if (next) {
                                     if (draft.size >= MAX_RECOMMENDATION_UPS) {
-                                        Toast.makeText(context, "最多选择 $MAX_RECOMMENDATION_UPS 个 UP 主", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, tr("最多选择 %d 个 UP 主", MAX_RECOMMENDATION_UPS), Toast.LENGTH_SHORT).show()
                                     } else {
                                         draft = draft + up
                                     }
@@ -133,7 +133,7 @@ internal fun RecommendationSelectionScreen(
                         Column(Modifier.weight(1f)) {
                             Text(up.name, color = Ink, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(up.sign.ifBlank { "UID ${up.mid}" }, color = Muted,
+                            Text(up.sign.ifBlank { tr("UID %d", up.mid) }, color = Muted,
                                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

@@ -19,7 +19,7 @@ internal fun loadRecommendationUps(context: Context): List<FollowedUp> {
                 if (mid <= 0L) continue
                 add(FollowedUp(
                     mid = mid,
-                    name = item.optString("name").ifBlank { "UP 主" },
+                    name = item.optString("name").ifBlank { trOffMain("UP 主") },
                     face = item.optString("face")
                 ))
             }

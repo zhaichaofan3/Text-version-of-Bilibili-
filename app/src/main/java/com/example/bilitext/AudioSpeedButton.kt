@@ -28,12 +28,12 @@ internal fun AudioSpeedButton(controller: MediaController?) {
     }
     Box {
         TextButton(enabled = controller != null && hasMedia, onClick = { open = true },
-            modifier = Modifier.semantics { contentDescription = "音频倍速" }) {
+            modifier = Modifier.semantics { contentDescription = tr("音频倍速") }) {
             Text("${rate}x", color = Signal)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
-                DropdownMenuItem(text = { Text("${speed}x${if (speed == rate) " · 当前" else ""}") }, onClick = {
+                DropdownMenuItem(text = { Text(if (speed == rate) tr("%sx · 当前", speed) else "${speed}x") }, onClick = {
                     controller?.setPlaybackSpeed(speed); open = false
                 })
             }

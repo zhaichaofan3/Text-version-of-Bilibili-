@@ -63,7 +63,7 @@ class AudioPlaybackService : MediaSessionService() {
         notificationProvider.setSmallIcon(android.R.drawable.ic_media_play)
         setMediaNotificationProvider(notificationProvider)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(PLAYBACK_CHANNEL_ID, getString(R.string.playback_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(PLAYBACK_CHANNEL_ID, trIn(this, "哔哩文字播放"), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                 }
             )
@@ -162,7 +162,7 @@ class AudioPlaybackService : MediaSessionService() {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_ARM_HANDOFF) {
             handoffArmed = true
-            startForegroundCompat(buildStartupNotification(title, "已准备自动转为后台音频"))
+            startForegroundCompat(buildStartupNotification(title, trIn(this, "已准备自动转为后台音频")))
         }
         if (intent?.action == ACTION_DISARM_HANDOFF) {
             handoffArmed = false
@@ -233,7 +233,7 @@ class AudioPlaybackService : MediaSessionService() {
         val current = player ?: return
         val mediaId = intent.getStringExtra(EXTRA_RANGE_MEDIA_ID)
         if (mediaId == null || mediaId != current.currentMediaItem?.mediaId) {
-            publishRange("分集已切换，请重新设置区间"); return
+            publishRange(trIn(this, "分集已切换，请重新设置区间")); return
         }
         val start = intent.getLongExtra(EXTRA_RANGE_START, -1)
         val end = intent.getLongExtra(EXTRA_RANGE_END, -1)
@@ -273,7 +273,7 @@ class AudioPlaybackService : MediaSessionService() {
         val loop = rangeLoop ?: return
         if (current.duration > 0 && AudioRangePolicy.error(loop.startMs, loop.endMs, current.duration) != null) {
             clearRange()
-            publishRange("音频时长已变化，区间循环已关闭")
+            publishRange(trIn(this, "音频时长已变化，区间循环已关闭"))
         }
     }
 
@@ -306,7 +306,7 @@ class AudioPlaybackService : MediaSessionService() {
     private fun buildStartupNotification(title: String, author: String) = NotificationCompat.Builder(this, PLAYBACK_CHANNEL_ID)
         .setSmallIcon(android.R.drawable.ic_media_play)
         .setContentTitle(title)
-        .setContentText(author.ifBlank { getString(R.string.playback_channel_name) })
+        .setContentText(author.ifBlank { trIn(this, "哔哩文字播放") })
         .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setOngoing(true)

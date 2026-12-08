@@ -59,32 +59,35 @@ internal fun AudioQueuePanel(controller: MediaController?) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(enabled = controller != null && index > 0, onClick = {
                 controller?.let { it.seekToDefaultPosition(index - 1); playAudio(it) }
-            }) { Icon(Icons.Default.SkipPrevious, "上一集", tint = if (index > 0) Ink else Dim) }
+            }) { Icon(Icons.Default.SkipPrevious, tr("上一集"), tint = if (index > 0) Ink else Dim) }
             TextButton(onClick = { show = true }, enabled = items.isNotEmpty()) {
                 Icon(Icons.Default.QueueMusic, contentDescription = null)
-                Spacer(Modifier.width(6.dp)); Text("播放列表 · ${items.size}")
+                Spacer(Modifier.width(6.dp)); Text(tr("播放列表 · %d", items.size))
             }
             IconButton(enabled = controller != null && index >= 0 && index < items.lastIndex, onClick = {
                 controller?.let { it.seekToDefaultPosition(index + 1); playAudio(it) }
-            }) { Icon(Icons.Default.SkipNext, "下一集", tint = if (index < items.lastIndex) Ink else Dim) }
+            }) { Icon(Icons.Default.SkipNext, tr("下一集"), tint = if (index < items.lastIndex) Ink else Dim) }
         }
         val next = if (repeatMode == Player.REPEAT_MODE_ONE) items.getOrNull(index)
             else items.getOrNull(index + 1) ?: if (repeatMode == Player.REPEAT_MODE_ALL) items.firstOrNull() else null
-        val preview = if (loopingRange) "区间循环：${AudioRangePolicy.format(sessionExtras.getLong(AudioPlaybackService.EXTRA_RANGE_START))} – ${AudioRangePolicy.format(sessionExtras.getLong(AudioPlaybackService.EXTRA_RANGE_END))}"
-            else next?.let { "${if (repeatMode == Player.REPEAT_MODE_ONE) "单曲循环" else "接下来"}：${it.mediaMetadata.title}" } ?: "已到播放列表末尾"
+        val preview = if (loopingRange) tr("区间循环：%s – %s",
+                AudioRangePolicy.format(sessionExtras.getLong(AudioPlaybackService.EXTRA_RANGE_START)),
+                AudioRangePolicy.format(sessionExtras.getLong(AudioPlaybackService.EXTRA_RANGE_END)))
+            else next?.let { tr(if (repeatMode == Player.REPEAT_MODE_ONE) "单曲循环：%s" else "接下来：%s", it.mediaMetadata.title) }
+                ?: tr("已到播放列表末尾")
         Text(preview,
             color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     if (show) ModalBottomSheet(onDismissRequest = { show = false }, containerColor = Panel, contentColor = Ink) {
-        Text("播放列表 · ${items.size} 集", color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        Text("按分集顺序播放，点击可切换", color = Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        Text(tr("播放列表 · %d 集", items.size), color = Ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        Text(tr("按分集顺序播放，点击可切换"), color = Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = index.coerceAtLeast(0))
         LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).navigationBarsPadding()) {
             itemsIndexed(items, key = { _, item -> item.mediaId }) { row, item ->
                 Column(Modifier.fillMaxWidth().background(if (row == index) SignalSoft else Panel)
                     .clickable { controller?.let { it.seekToDefaultPosition(row); playAudio(it) }; show = false }
                     .padding(horizontal = 20.dp, vertical = 14.dp)) {
-                    Text(when { row == index -> "正在播放"; row > index -> "接下来 · ${row - index}"; else -> "之前的分集" },
+                    Text(when { row == index -> tr("正在播放"); row > index -> tr("接下来 · %d", row - index); else -> tr("之前的分集") },
                         color = if (row == index) Signal else Dim, style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(item.mediaMetadata.title?.toString().orEmpty(), color = if (row == index) Signal else Ink,
@@ -92,7 +95,7 @@ internal fun AudioQueuePanel(controller: MediaController?) {
                     val bvid = item.mediaMetadata.extras?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty()
                     val page = item.mediaMetadata.extras?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: 1
                     if (downloads.any { it.bvid == bvid && it.page == page && downloadStore.file(it) != null }) {
-                        Text("已缓存 · 可离线播放", color = Signal, style = MaterialTheme.typography.labelMedium)
+                        Text(tr("已缓存 · 可离线播放"), color = Signal, style = MaterialTheme.typography.labelMedium)
                     }
                     Text(item.mediaMetadata.extras?.getString(AudioPlaybackService.EXTRA_VIDEO_TITLE).orEmpty(),
                         color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
