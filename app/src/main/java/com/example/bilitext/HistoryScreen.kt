@@ -17,19 +17,32 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -65,6 +78,16 @@ internal fun historyProgressLabel(entry: HistoryEntry): String {
     return tr("已看 %s / %s", watched, formatDuration(entry.durationSeconds))
 }
 
+/** 按标题或 UP 主筛选已加载的观看记录；空关键词返回全部。 */
+internal fun filterHistory(items: List<HistoryEntry>, query: String): List<HistoryEntry> {
+    val keyword = query.trim()
+    if (keyword.isEmpty()) return items
+    return items.filter {
+        it.video.title.contains(keyword, ignoreCase = true) ||
+            it.video.author.contains(keyword, ignoreCase = true)
+    }
+}
+
 @Composable
 internal fun HistoryScreen(
     items: List<HistoryEntry>,
@@ -77,6 +100,9 @@ internal fun HistoryScreen(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(items, query) { filterHistory(items, query) }
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
@@ -93,6 +119,31 @@ internal fun HistoryScreen(
             }
         }
         HorizontalDivider(color = Line)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+            singleLine = true,
+            placeholder = { Text(tr("搜索历史记录"), color = Dim) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Muted) },
+            trailingIcon = if (query.isNotBlank()) {
+                {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = tr("清空"), tint = Muted)
+                    }
+                }
+            } else null,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Signal,
+                unfocusedBorderColor = Line,
+                focusedTextColor = Ink,
+                unfocusedTextColor = Ink,
+                cursorColor = Signal
+            ),
+            shape = RoundedCornerShape(8.dp)
+        )
         when {
             isLoading && items.isEmpty() -> Row(
                 Modifier.fillMaxWidth().padding(20.dp),
@@ -104,7 +155,14 @@ internal fun HistoryScreen(
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
-                itemsIndexed(items, key = { _, entry -> "${entry.video.id}:${entry.page}" }) { index, entry ->
+                if (filtered.isEmpty() && errorText.isBlank()) item {
+                    Text(
+                        if (query.isBlank()) tr("这里暂时没有内容") else tr("没有匹配的历史记录"),
+                        color = Muted, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(20.dp)
+                    )
+                }
+                itemsIndexed(filtered, key = { _, entry -> "${entry.video.id}:${entry.page}" }) { index, entry ->
                     HistoryCard(index + 1, entry, showCovers) { onOpenEntry(entry) }
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }

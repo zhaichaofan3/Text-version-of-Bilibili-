@@ -241,5 +241,10 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "尚未开始" to "Not started",
     "已看 %s / %s" to "Watched %s / %s",
     "已看 %s" to "Watched %s",
-    "观看历史加载失败，请重试" to "Failed to load watch history. Try again."
+    "观看历史加载失败，请重试" to "Failed to load watch history. Try again.",
+    "搜索历史记录" to "Search watch history",
+    "没有匹配的历史记录" to "No matching history",
+    "清空" to "Clear",
+    "分享视频" to "Share video",
+    "无法分享视频" to "Can't share video"
 )

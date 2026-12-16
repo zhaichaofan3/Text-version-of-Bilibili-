@@ -35,4 +35,25 @@ class HistoryEntryTest {
         assertEquals(0f, historyProgressFraction(entry(0, 0)), 0.001f)
         assertEquals(1f, historyProgressFraction(entry(900, 600)), 0.001f)
     }
+
+    private fun titled(id: String, title: String, author: String) = entry(0, 100).copy(
+        video = entry(0, 100).video.copy(id = id, title = title, author = author)
+    )
+
+    @Test fun filterMatchesTitleOrAuthorIgnoringCase() {
+        val items = listOf(
+            titled("BV1", "Cooking Show", "Alice"),
+            titled("BV2", "Daily Vlog", "Bob"),
+            titled("BV3", "旅行记录", "小米")
+        )
+        assertEquals(listOf("BV1"), filterHistory(items, "cooking").map { it.video.id })
+        assertEquals(listOf("BV2"), filterHistory(items, "BOB").map { it.video.id })
+        assertEquals(listOf("BV3"), filterHistory(items, "小米").map { it.video.id })
+    }
+
+    @Test fun blankQueryKeepsAllAndUnknownQueryFindsNothing() {
+        val items = listOf(titled("BV1", "A", "B"))
+        assertEquals(items, filterHistory(items, "  "))
+        assertEquals(emptyList<HistoryEntry>(), filterHistory(items, "missing"))
+    }
 }

@@ -80,6 +80,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -1879,6 +1880,9 @@ private fun DetailScreen(
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink) }
             Text(tr("视频详情"), color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = { shareVideo(context, video) }) {
+                Icon(Icons.Default.Share, contentDescription = tr("分享视频"), tint = Muted)
+            }
             IconButton(onClick = {
                 if (cookie.isBlank()) Toast.makeText(context, tr("请先登录再收藏"), Toast.LENGTH_SHORT).show()
                 else showFavorites = true
@@ -2063,6 +2067,21 @@ private fun DetailScreen(
 
 private fun readPlayerPosition(view: WebView?, fallback: Long, onPosition: (Long) -> Unit) {
     readPlayerSnapshot(view, fallback) { position, _ -> onPosition(position) }
+}
+
+internal fun videoShareText(video: VideoItem): String {
+    val link = video.url.ifBlank { "https://www.bilibili.com/video/${video.id}" }
+    return "${video.title}\n$link"
+}
+
+private fun shareVideo(context: Context, video: VideoItem) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, video.title)
+        putExtra(Intent.EXTRA_TEXT, videoShareText(video))
+    }
+    runCatching { context.startActivity(Intent.createChooser(send, tr("分享视频"))) }
+        .onFailure { Toast.makeText(context, tr("无法分享视频"), Toast.LENGTH_SHORT).show() }
 }
 
 private fun readPlayerSnapshot(view: WebView?, fallback: Long, onSnapshot: (Long, Boolean) -> Unit) {
