@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
@@ -35,6 +38,22 @@ internal fun playAudio(controller: MediaController) {
     controller.play()
 }
 
+/** 拖动小窗后把位置限制在可视区域内。 */
+internal fun clampMiniPosition(
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    viewportWidth: Float,
+    viewportHeight: Float,
+    margin: Float,
+    bottomReserve: Float = 0f
+): Pair<Float, Float> {
+    val maxX = (viewportWidth - width - margin).coerceAtLeast(margin)
+    val maxY = (viewportHeight - height - margin - bottomReserve).coerceAtLeast(margin)
+    return x.coerceIn(margin, maxX) to y.coerceIn(margin, maxY)
+}
+
 /** 音频播放页返回后保留的小窗，可继续播放或点按展开。 */
 @Composable
 internal fun MiniAudioPlayer(
@@ -43,6 +62,7 @@ internal fun MiniAudioPlayer(
     onClick: () -> Unit,
     onToggle: () -> Unit,
     onContinueVideo: () -> Unit,
+    onMinimize: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -57,9 +77,6 @@ internal fun MiniAudioPlayer(
             Modifier.padding(start = 13.dp, end = 3.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Signal,
-                modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text(video.title, color = Ink, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -77,10 +94,39 @@ internal fun MiniAudioPlayer(
                 Icon(Icons.Default.Movie, contentDescription = tr("继续观看视频"), tint = Muted,
                     modifier = Modifier.size(20.dp))
             }
+            IconButton(onClick = onMinimize, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = tr("最小化"), tint = Muted,
+                    modifier = Modifier.size(21.dp))
+            }
             IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.Close, contentDescription = tr("关闭小窗"), tint = Muted,
                     modifier = Modifier.size(19.dp))
             }
+        }
+    }
+}
+
+/** 最小化后的圆形悬浮入口，点按恢复小窗。 */
+@Composable
+internal fun MinimizedAudioPlayer(
+    isPlaying: Boolean,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.size(54.dp).clickable(onClick = onExpand),
+        color = PanelRaised,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, Line),
+        shadowElevation = 10.dp
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.MusicNote, contentDescription = tr("展开小窗"), tint = Signal,
+                modifier = Modifier.size(25.dp))
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(7.dp).size(7.dp)
+                    .background(if (isPlaying) Signal else Muted, CircleShape)
+            )
         }
     }
 }

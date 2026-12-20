@@ -33,9 +33,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,7 +49,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -123,13 +129,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -159,6 +168,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val BROWSER_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
 
@@ -433,6 +443,9 @@ private fun BiliTextApp(
     val controller = rememberAudioController(cookie)
     var playingVideo by remember { mutableStateOf<VideoItem?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
+    var miniMinimized by rememberSaveable { mutableStateOf(false) }
+    var miniX by rememberSaveable { mutableStateOf(-1f) }
+    var miniY by rememberSaveable { mutableStateOf(-1f) }
     var audioResume by rememberSaveable { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
     var keepAudioOnBack by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -494,6 +507,7 @@ private fun BiliTextApp(
         audioPlaying = false
         isAudioLoading = false
         audioStatus = ""
+        miniMinimized = false
     }
     fun continueVideoPlayback() {
         val video = playingVideo ?: navigation.current.video ?: return
@@ -961,6 +975,7 @@ private fun BiliTextApp(
         if (isAudioLoading) return
         isAudioLoading = true
         audioStatus = ""
+        miniMinimized = false
         val origin = navigation.current.key
         val requestCookie = cookie
         audioJob = scope.launch {
@@ -1236,17 +1251,55 @@ private fun BiliTextApp(
     }
         val miniVideo = playingVideo
         if (miniVideo != null && screen != Screen.AUDIO_PLAYER) {
-            val bottomInset = if (screen == Screen.SEARCH || screen == Screen.PROFILE || screen == Screen.PGC_HOME) 88.dp else 22.dp
-            MiniAudioPlayer(
-                video = miniVideo,
-                isPlaying = audioPlaying,
-                onClick = { navigation = navigation.push(Screen.AUDIO_PLAYER, miniVideo) },
-                onToggle = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } },
-                onContinueVideo = ::continueVideoPlayback,
-                onClose = ::stopBackgroundAudio,
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                    .padding(end = 14.dp, bottom = bottomInset)
-            )
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val density = LocalDensity.current
+                val navBottomPx = with(density) {
+                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
+                }
+                val miniWidthPx = with(density) { (if (miniMinimized) 54.dp else 308.dp).toPx() }
+                val miniHeightPx = with(density) { (if (miniMinimized) 54.dp else 64.dp).toPx() }
+                val marginPx = with(density) { 8.dp.toPx() }
+                val isRoot = screen == Screen.SEARCH || screen == Screen.PROFILE || screen == Screen.PGC_HOME
+                val rootBottomPx = with(density) { (if (isRoot) 78.dp else 12.dp).toPx() }
+                val defaultX = constraints.maxWidth - miniWidthPx - with(density) { 14.dp.toPx() }
+                val defaultY = constraints.maxHeight - miniHeightPx - navBottomPx - rootBottomPx
+                val storedX = if (miniX >= 0f) miniX else defaultX
+                val storedY = if (miniY >= 0f) miniY else defaultY
+                val (x, y) = clampMiniPosition(
+                    storedX, storedY, miniWidthPx, miniHeightPx,
+                    constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat() - navBottomPx, marginPx
+                )
+                Box(
+                    Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                        .pointerInput(miniMinimized, constraints.maxWidth, constraints.maxHeight) {
+                            detectDragGestures { change, drag ->
+                                change.consume()
+                                val baseX = if (miniX >= 0f) miniX else defaultX
+                                val baseY = if (miniY >= 0f) miniY else defaultY
+                                val next = clampMiniPosition(
+                                    baseX + drag.x, baseY + drag.y, miniWidthPx, miniHeightPx,
+                                    constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat() - navBottomPx, marginPx
+                                )
+                                miniX = next.first
+                                miniY = next.second
+                            }
+                        }
+                ) {
+                    if (miniMinimized) {
+                        MinimizedAudioPlayer(isPlaying = audioPlaying, onExpand = { miniMinimized = false })
+                    } else {
+                        MiniAudioPlayer(
+                            video = miniVideo,
+                            isPlaying = audioPlaying,
+                            onClick = { navigation = navigation.push(Screen.AUDIO_PLAYER, miniVideo) },
+                            onToggle = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } },
+                            onContinueVideo = ::continueVideoPlayback,
+                            onMinimize = { miniMinimized = true },
+                            onClose = ::stopBackgroundAudio
+                        )
+                    }
+                }
+            }
         }
     }
     if (showLoginDialog) LoginDialog(

@@ -272,6 +272,8 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "继续观看视频" to "Continue in video",
     "退出后台播放，从当前进度继续视频" to "Leave background audio and continue the video from here",
     "关闭小窗" to "Close mini player",
+    "最小化" to "Minimize",
+    "展开小窗" to "Expand mini player",
     "底部导航" to "Bottom navigation",
     "显示影视页" to "Show Movies & TV tab",
     "在底部导航显示番剧和电影入口。" to "Show the anime and movie entry in the bottom navigation."
