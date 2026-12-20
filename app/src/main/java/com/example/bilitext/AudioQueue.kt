@@ -87,6 +87,11 @@ internal object AudioQueueStore {
         context.getSharedPreferences("audio_queue", Context.MODE_PRIVATE).edit().putString("state", encode(queue).toString()).apply()
     }
 
+    /** 手动关闭后台播放时清除队列，避免下次启动自动恢复。 */
+    fun clear(context: Context) {
+        context.getSharedPreferences("audio_queue", Context.MODE_PRIVATE).edit().remove("state").apply()
+    }
+
     @Synchronized fun request(context: Context, queue: SavedAudioQueue): String {
         val token = UUID.randomUUID().toString()
         val file = AtomicFile(File(context.filesDir, "audio-request.json"))

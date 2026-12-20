@@ -475,6 +475,44 @@ private fun BiliTextApp(
         navigation = target
         if (leavingAudio) keepAudioOnBack = true
     }
+    fun stopBackgroundAudio() {
+        controller?.let { player ->
+            runCatching {
+                player.stop()
+                player.clearMediaItems()
+            }
+        }
+        runCatching {
+            context.startService(Intent(context, AudioPlaybackService::class.java).apply {
+                action = AudioPlaybackService.ACTION_STOP
+            })
+        }.onFailure {
+            context.stopService(Intent(context, AudioPlaybackService::class.java))
+            AudioQueueStore.clear(context)
+        }
+        playingVideo = null
+        audioPlaying = false
+        isAudioLoading = false
+        audioStatus = ""
+    }
+    fun continueVideoPlayback() {
+        val video = playingVideo ?: navigation.current.video ?: return
+        val metadata = controller?.mediaMetadata
+        val page = metadata?.extras?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: lastAudioPage
+        val position = (controller?.currentPosition ?: lastAudioPosition).coerceAtLeast(0L)
+        val previous = navigation.entries.dropLast(1).lastOrNull()
+        val revealPrevious = navigation.current.screen == Screen.AUDIO_PLAYER &&
+            previous?.screen == Screen.DETAIL && previous.video?.id == video.id
+        stopBackgroundAudio()
+        keepAudioOnBack = false
+        if (revealPrevious && previous != null) {
+            audioResume = HashMap(audioResume).apply { put(previous.key, page to position) }
+            stateHolder.removeState(navigation.current.key)
+            navigation = navigation.copy(entries = navigation.entries.dropLast(1))
+        } else {
+            navigation = navigation.push(Screen.DETAIL, video, startPage = page, startPositionMs = position)
+        }
+    }
     fun navigateRoot(target: Screen) {
         if (target == Screen.PGC_HOME && !showPgcTab) return
         navigation.entries.filter { it.screen != Screen.SEARCH && it.screen != Screen.PROFILE && it.screen != Screen.PGC_HOME }
@@ -1140,6 +1178,7 @@ private fun BiliTextApp(
             Screen.AUDIO_PLAYER -> {
                 val video = playingVideo ?: navigation.current.video
                 if (video != null) AudioPlayerScreen(video, controller, ::back,
+                    onContinueVideo = ::continueVideoPlayback,
                     isPreparing = isAudioLoading, preparationError = audioStatus,
                     onRetry = { playInBackground(video, lastAudioPage, lastAudioPosition, lastAudioRate) })
                 else Column(Modifier.padding(20.dp)) {
@@ -1203,6 +1242,8 @@ private fun BiliTextApp(
                 isPlaying = audioPlaying,
                 onClick = { navigation = navigation.push(Screen.AUDIO_PLAYER, miniVideo) },
                 onToggle = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } },
+                onContinueVideo = ::continueVideoPlayback,
+                onClose = ::stopBackgroundAudio,
                 modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                     .padding(end = 14.dp, bottom = bottomInset)
             )
@@ -2532,6 +2573,7 @@ private fun rememberAudioController(sessionKey: String): MediaController? {
 
 @Composable
 private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, onBack: () -> Unit,
+    onContinueVideo: () -> Unit,
     isPreparing: Boolean, preparationError: String, onRetry: () -> Unit) {
     val context = LocalContext.current
     var isPlaying by remember { mutableStateOf(true) }
@@ -2618,6 +2660,20 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                             }
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onContinueVideo,
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, Signal),
+                        shape = RoundedCornerShape(7.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Signal)
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("继续观看视频"), color = Ink)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(tr("退出后台播放，从当前进度继续视频"), color = Dim,
+                        style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { controller?.seekBack() }, enabled = controller != null && hasMedia) {

@@ -269,6 +269,9 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "加入播放列表失败" to "Failed to add to queue",
     "正在播放 · 小窗" to "Playing · mini player",
     "已暂停 · 小窗" to "Paused · mini player",
+    "继续观看视频" to "Continue in video",
+    "退出后台播放，从当前进度继续视频" to "Leave background audio and continue the video from here",
+    "关闭小窗" to "Close mini player",
     "底部导航" to "Bottom navigation",
     "显示影视页" to "Show Movies & TV tab",
     "在底部导航显示番剧和电影入口。" to "Show the anime and movie entry in the bottom navigation."

@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
@@ -40,10 +42,12 @@ internal fun MiniAudioPlayer(
     isPlaying: Boolean,
     onClick: () -> Unit,
     onToggle: () -> Unit,
+    onContinueVideo: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.width(296.dp).clickable(onClick = onClick),
+        modifier = modifier.width(308.dp).clickable(onClick = onClick),
         color = PanelRaised,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, Line),
@@ -64,9 +68,18 @@ internal fun MiniAudioPlayer(
                     color = Muted, style = MaterialTheme.typography.labelMedium
                 )
             }
-            IconButton(onClick = onToggle) {
+            IconButton(onClick = onToggle, modifier = Modifier.size(38.dp)) {
                 Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) tr("暂停音频") else tr("播放音频"), tint = Signal)
+                    contentDescription = if (isPlaying) tr("暂停音频") else tr("播放音频"), tint = Signal,
+                    modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onContinueVideo, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.Movie, contentDescription = tr("继续观看视频"), tint = Muted,
+                    modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.Close, contentDescription = tr("关闭小窗"), tint = Muted,
+                    modifier = Modifier.size(19.dp))
             }
         }
     }

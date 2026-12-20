@@ -168,6 +168,19 @@ class AudioPlaybackService : MediaSessionService() {
             handoffArmed = false
             mediaSession?.let { onUpdateNotification(it, player?.playWhenReady == true) }
         }
+        if (intent?.action == ACTION_STOP) {
+            player?.let {
+                it.stop()
+                it.clearMediaItems()
+            }
+            activeTracks = emptyList()
+            handoffArmed = false
+            clearRange(restoreRepeat = true)
+            AudioQueueStore.clear(this)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_PLAY) {
             // Media3 can demote an idle session while processing the intent. Promote after that,
             // before play(): Android 15 only grants background audio focus to a foreground service.
@@ -385,13 +398,13 @@ class AudioPlaybackService : MediaSessionService() {
         private const val NOTIFICATION_ID = 1001
         const val ACTION_PLAY = "com.example.bilitext.action.PLAY"
         const val ACTION_APPEND = "com.example.bilitext.action.APPEND"
+        const val ACTION_STOP = "com.example.bilitext.action.STOP"
         const val ACTION_ARM_HANDOFF = "com.example.bilitext.action.ARM_HANDOFF"
         const val ACTION_DISARM_HANDOFF = "com.example.bilitext.action.DISARM_HANDOFF"
         const val ACTION_SET_TIMER = "com.example.bilitext.action.SET_TIMER"
         const val ACTION_SET_REPEAT = "com.example.bilitext.action.SET_REPEAT"
         const val ACTION_SET_RANGE = "com.example.bilitext.action.SET_RANGE"
         const val ACTION_CLEAR_RANGE = "com.example.bilitext.action.CLEAR_RANGE"
-        const val ACTION_STOP = "com.example.bilitext.action.STOP"
         const val EXTRA_TITLE = "audio_title"
         const val EXTRA_AUTHOR = "audio_author"
         const val EXTRA_MINUTES = "timer_minutes"
