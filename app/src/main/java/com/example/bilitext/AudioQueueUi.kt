@@ -2,13 +2,17 @@
 
 package com.example.bilitext
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -27,6 +31,45 @@ internal fun playAudio(controller: MediaController) {
     if (controller.playbackState == Player.STATE_ENDED) controller.seekToDefaultPosition()
     if (controller.playbackState == Player.STATE_IDLE || controller.playerError != null) controller.prepare()
     controller.play()
+}
+
+/** 音频播放页返回后保留的小窗，可继续播放或点按展开。 */
+@Composable
+internal fun MiniAudioPlayer(
+    video: VideoItem,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.width(296.dp).clickable(onClick = onClick),
+        color = PanelRaised,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Line),
+        shadowElevation = 10.dp
+    ) {
+        Row(
+            Modifier.padding(start = 13.dp, end = 3.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Signal,
+                modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text(video.title, color = Ink, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (isPlaying) tr("正在播放 · 小窗") else tr("已暂停 · 小窗"),
+                    color = Muted, style = MaterialTheme.typography.labelMedium
+                )
+            }
+            IconButton(onClick = onToggle) {
+                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) tr("暂停音频") else tr("播放音频"), tint = Signal)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

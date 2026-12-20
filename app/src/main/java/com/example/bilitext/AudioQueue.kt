@@ -41,6 +41,12 @@ internal object AudioQueuePlan {
         require(index >= 0) { "所选分集不可用" }
         return SavedAudioQueue(tracks, index, 0L)
     }
+
+    /** 追加播放列表时按 bvid:page 去重，保持已有条目的顺序。 */
+    fun append(existing: List<AudioTrack>, additions: List<AudioTrack>): List<AudioTrack> {
+        val known = existing.mapTo(mutableSetOf()) { it.id }
+        return existing + additions.filter { known.add(it.id) }
+    }
 }
 
 /** Persists metadata and progress, never signed CDN URLs or login credentials. */

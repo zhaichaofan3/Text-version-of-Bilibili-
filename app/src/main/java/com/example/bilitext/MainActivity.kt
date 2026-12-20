@@ -69,8 +69,10 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
@@ -201,10 +203,11 @@ internal data class PlaybackSource(
     val audioBackups: List<String> = emptyList()
 )
 
-private data class PlayerQuality(val label: String, val qn: Int)
+internal data class PlayerQuality(val label: String, val qn: Int)
 
-private val playerQualities = listOf(
+internal val playerQualities = listOf(
     PlayerQuality("自动", 0),
+    PlayerQuality("4K", 120),
     PlayerQuality("1080P", 80),
     PlayerQuality("720P", 64),
     PlayerQuality("480P", 32),
@@ -367,6 +370,15 @@ private fun BiliTextApp(
     var historyHasMore by remember { mutableStateOf(false) }
     var historyCursor by remember { mutableStateOf(0L to 0L) }
     var historyJob by remember { mutableStateOf<Job?>(null) }
+    var pgcType by rememberSaveable { mutableStateOf(1) }
+    var pgcItems by remember { mutableStateOf(emptyList<PgcItem>()) }
+    var pgcLoading by remember { mutableStateOf(false) }
+    var pgcError by remember { mutableStateOf("") }
+    var pgcPage by remember { mutableStateOf(1) }
+    var pgcHasMore by remember { mutableStateOf(false) }
+    var pgcText by rememberSaveable { mutableStateOf("") }
+    var pgcSubmittedQuery by rememberSaveable { mutableStateOf("") }
+    var pgcJob by remember { mutableStateOf<Job?>(null) }
     var authorVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var authorName by remember { mutableStateOf("") }
     var authorQuery by rememberSaveable { mutableStateOf("") }
@@ -408,6 +420,7 @@ private fun BiliTextApp(
     var autoBackgroundAudio by rememberSaveable { mutableStateOf(context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getBoolean("auto_background_audio", false)) }
     var launcherIcon by remember { mutableStateOf(loadLauncherIconStyle(context)) }
     var homeDisplayOptions by remember { mutableStateOf(loadHomeDisplayOptions(context)) }
+    var defaultQuality by rememberSaveable { mutableStateOf(loadDefaultQuality(context)) }
     var recommendVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var recommendLoading by remember { mutableStateOf(false) }
     var recommendError by remember { mutableStateOf("") }
@@ -420,6 +433,7 @@ private fun BiliTextApp(
     var playingVideo by remember { mutableStateOf<VideoItem?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
     var audioResume by rememberSaveable { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
+    var keepAudioOnBack by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(controller, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -445,6 +459,7 @@ private fun BiliTextApp(
         }
     }
     fun back() {
+        val leavingAudio = screen == Screen.AUDIO_PLAYER
         val target = navigation.back()
         if (screen == Screen.AUDIO_PLAYER && target.current.screen == Screen.DETAIL) {
             val metadata = controller?.mediaMetadata
@@ -457,9 +472,10 @@ private fun BiliTextApp(
         }
         if (navigation.entries.size > 1) stateHolder.removeState(navigation.current.key)
         navigation = target
+        if (leavingAudio) keepAudioOnBack = true
     }
     fun navigateRoot(target: Screen) {
-        navigation.entries.filter { it.screen != Screen.SEARCH && it.screen != Screen.PROFILE }
+        navigation.entries.filter { it.screen != Screen.SEARCH && it.screen != Screen.PROFILE && it.screen != Screen.PGC_HOME }
             .forEach { stateHolder.removeState(it.key) }
         navigation = navigation.root(target)
     }
@@ -565,6 +581,34 @@ private fun BiliTextApp(
                 }
             if (cookie == requestCookie) historyLoading = false
         }
+    }
+    fun loadPgc(page: Int = 1) {
+        pgcJob?.cancel()
+        val requestCookie = cookie
+        val keyword = pgcSubmittedQuery.trim()
+        pgcLoading = true
+        pgcError = ""
+        if (page == 1) pgcItems = emptyList()
+        pgcJob = scope.launch {
+            runCatching {
+                if (keyword.isNotBlank()) BiliApi.searchPgc(keyword, requestCookie)
+                else BiliApi.pgcList(pgcType, page, requestCookie).items
+            }.rethrowCancellation().onSuccess { list ->
+                if (cookie != requestCookie) return@onSuccess
+                pgcItems = if (page == 1) list else (pgcItems + list).distinctBy { it.seasonId }
+                pgcPage = page
+                pgcHasMore = keyword.isBlank() && list.size >= 20
+                if (pgcItems.isEmpty()) pgcError = tr("这里暂时没有内容")
+            }.onFailure {
+                if (cookie == requestCookie) pgcError = it.message ?: tr("加载失败，请重试")
+            }
+            if (cookie == requestCookie) pgcLoading = false
+        }
+    }
+    fun searchPgc() {
+        pgcSubmittedQuery = pgcText.trim()
+        pgcHasMore = false
+        loadPgc(1)
     }
     fun loadRecommendations(refresh: Boolean = false) {
         recommendJob?.cancel()
@@ -766,6 +810,7 @@ private fun BiliTextApp(
             Screen.FAVORITES, Screen.WATCH_LATER ->
                 if (libraryTarget != screen || (!libraryLoading && libraryVideos.isEmpty())) loadLibrary(screen)
             Screen.HISTORY -> loadHistory()
+            Screen.PGC_HOME -> if (pgcItems.isEmpty() && !pgcLoading) loadPgc()
             Screen.FOLLOWINGS, Screen.RECOMMEND_SELECTION ->
                 if (!followingLoaded && !followingLoading) loadFollowings()
             else -> Unit
@@ -786,9 +831,14 @@ private fun BiliTextApp(
         onShortcutHandled()
     }
     LaunchedEffect(screen, controller) {
-        if (screen == Screen.DETAIL) controller?.pause()
+        if (screen == Screen.DETAIL) {
+            if (keepAudioOnBack) keepAudioOnBack = false else controller?.pause()
+        } else {
+            keepAudioOnBack = false
+            if (screen == Screen.PGC_PLAYER) controller?.pause()
+        }
     }
-    BackHandler(enabled = navigation.entries.size > 1 || screen == Screen.PROFILE) { back() }
+    BackHandler(enabled = navigation.entries.size > 1 || screen == Screen.PROFILE || screen == Screen.PGC_HOME) { back() }
     fun completeLogin(newCookie: String) {
         profileJob?.cancel()
         cookie = newCookie
@@ -801,6 +851,7 @@ private fun BiliTextApp(
         profileJob?.cancel()
         libraryJob?.cancel()
         historyJob?.cancel()
+        pgcJob?.cancel()
         authorJob?.cancel()
         authorCollectionsJob?.cancel()
         collectionJob?.cancel()
@@ -825,6 +876,13 @@ private fun BiliTextApp(
         historyLoading = false
         historyHasMore = false
         historyCursor = 0L to 0L
+        pgcItems = emptyList()
+        pgcError = ""
+        pgcLoading = false
+        pgcHasMore = false
+        pgcPage = 1
+        pgcSubmittedQuery = ""
+        pgcText = ""
         authorVideos = emptyList()
         authorLoadedKey = ""
         authorMid = 0L
@@ -884,6 +942,23 @@ private fun BiliTextApp(
             isAudioLoading = false
         }
     }
+    fun appendToBackgroundQueue(video: VideoItem, page: Int, pages: List<VideoPage>) {
+        val queue = runCatching { AudioQueuePlan.fromPages(video, pages, page) }.getOrNull() ?: return
+        runCatching {
+            val token = AudioQueueStore.request(context, queue)
+            val intent = Intent(context, AudioPlaybackService::class.java).apply {
+                action = AudioPlaybackService.ACTION_APPEND
+                putExtra(AudioPlaybackService.EXTRA_QUEUE_REQUEST, token)
+                putExtra(AudioPlaybackService.EXTRA_TITLE, video.title)
+                putExtra(AudioPlaybackService.EXTRA_AUTHOR, video.author)
+            }
+            ContextCompat.startForegroundService(context, intent)
+            Toast.makeText(context, tr("已加入播放列表"), Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(context, tr("加入播放列表失败"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
     stateHolder.SaveableStateProvider(navigation.current.key) {
         when (screen) {
             Screen.DOWNLOADS -> DownloadsScreen(onBack = ::back, onBeforeVideo = { controller?.pause() },
@@ -997,11 +1072,38 @@ private fun BiliTextApp(
                     autoBackgroundAudio = it
                     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit().putBoolean("auto_background_audio", it).apply()
                 },
+                defaultQuality = defaultQuality, onDefaultQualityChanged = { qn ->
+                    defaultQuality = qn
+                    saveDefaultQuality(context, qn)
+                },
                 continueVideoInBackground = continueVideoInBackground, onBack = ::back,
                 onContinueVideoInBackgroundChanged = {
                     continueVideoInBackground = it
                     saveContinueVideoInBackground(context, it)
                 })
+            Screen.PGC_DETAIL -> PgcDetailScreen(
+                seasonId = navigation.current.pgcSeasonId,
+                fallbackTitle = navigation.current.pgcTitle,
+                cookie = cookie,
+                onBack = ::back,
+                onOpenEpisode = { season, episode ->
+                    navigation = navigation.push(
+                        Screen.PGC_PLAYER,
+                        pgcSeasonId = season.seasonId,
+                        pgcEpisodeId = episode.epId,
+                        pgcCid = episode.cid,
+                        pgcTitle = season.title,
+                        pgcEpisodeTitle = pgcEpisodeLabel(episode)
+                    )
+                })
+            Screen.PGC_PLAYER -> PgcPlayerScreen(
+                seasonTitle = navigation.current.pgcTitle,
+                episodeId = navigation.current.pgcEpisodeId,
+                episodeCid = navigation.current.pgcCid,
+                episodeTitle = navigation.current.pgcEpisodeTitle,
+                cookie = cookie,
+                defaultQuality = defaultQuality,
+                onBack = ::back)
             Screen.DETAIL -> navigation.current.video?.let { video ->
                 DetailScreen(video = video, cookie = cookie, onBack = ::back,
                     audioResume = audioResume[navigation.current.key],
@@ -1020,7 +1122,11 @@ private fun BiliTextApp(
                     onOpenAuthor = { navigation = navigation.push(Screen.AUTHOR_VIDEOS, video) },
                     onOpenDownloads = { navigation = navigation.push(Screen.DOWNLOADS) },
                     continueVideoInBackground = continueVideoInBackground,
-                    isAudioLoading = isAudioLoading, audioStatus = audioStatus)
+                    isAudioLoading = isAudioLoading, audioStatus = audioStatus,
+                    defaultQuality = defaultQuality,
+                    canAppendToQueue = playingVideo != null,
+                    onAppendToQueue = { page, pageItems -> appendToBackgroundQueue(video, page, pageItems) },
+                    audioPlaying = audioPlaying)
             }
             Screen.AUDIO_PLAYER -> {
                 val video = playingVideo ?: navigation.current.video
@@ -1051,9 +1157,45 @@ private fun BiliTextApp(
                 onOpenDownloads = { navigation = navigation.push(Screen.DOWNLOADS) },
                 onOpenFollowings = { navigation = navigation.push(Screen.FOLLOWINGS) },
                 onOpenHistory = { navigation = navigation.push(Screen.HISTORY) },
-                playingVideo = playingVideo, audioPlaying = audioPlaying,
-                onOpenAudio = { navigation = navigation.push(Screen.AUDIO_PLAYER, playingVideo) },
-                onToggleAudio = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } })
+                pgcType = pgcType, pgcItems = pgcItems, pgcLoading = pgcLoading, pgcError = pgcError,
+                pgcHasMore = pgcHasMore, pgcText = pgcText, pgcSubmittedQuery = pgcSubmittedQuery,
+                onPgcTextChanged = { pgcText = it },
+                onPgcSearch = ::searchPgc,
+                onPgcClear = {
+                    pgcText = ""
+                    pgcSubmittedQuery = ""
+                    loadPgc(1)
+                },
+                onPgcTypeChanged = { type ->
+                    if (type != pgcType) {
+                        pgcType = type
+                        pgcSubmittedQuery = ""
+                        pgcText = ""
+                        loadPgc(1)
+                    }
+                },
+                onOpenPgc = { item ->
+                    navigation = navigation.push(
+                        Screen.PGC_DETAIL,
+                        pgcSeasonId = item.seasonId,
+                        pgcTitle = item.title
+                    )
+                },
+                onPgcLoadMore = { loadPgc(pgcPage + 1) },
+                onPgcRetry = { loadPgc(if (pgcItems.isEmpty()) 1 else pgcPage) })
+        }
+    }
+        val miniVideo = playingVideo
+        if (miniVideo != null && screen != Screen.AUDIO_PLAYER) {
+            val bottomInset = if (screen == Screen.SEARCH || screen == Screen.PROFILE || screen == Screen.PGC_HOME) 88.dp else 22.dp
+            MiniAudioPlayer(
+                video = miniVideo,
+                isPlaying = audioPlaying,
+                onClick = { navigation = navigation.push(Screen.AUDIO_PLAYER, miniVideo) },
+                onToggle = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } },
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                    .padding(end = 14.dp, bottom = bottomInset)
+            )
         }
     }
     if (showLoginDialog) LoginDialog(
@@ -1097,30 +1239,25 @@ private fun AppScaffold(
     onOpenDownloads: () -> Unit,
     onOpenFollowings: () -> Unit,
     onOpenHistory: () -> Unit,
-    playingVideo: VideoItem?,
-    audioPlaying: Boolean,
-    onOpenAudio: () -> Unit,
-    onToggleAudio: () -> Unit
+    pgcType: Int,
+    pgcItems: List<PgcItem>,
+    pgcLoading: Boolean,
+    pgcError: String,
+    pgcHasMore: Boolean,
+    pgcText: String,
+    pgcSubmittedQuery: String,
+    onPgcTextChanged: (String) -> Unit,
+    onPgcSearch: () -> Unit,
+    onPgcClear: () -> Unit,
+    onPgcTypeChanged: (Int) -> Unit,
+    onOpenPgc: (PgcItem) -> Unit,
+    onPgcLoadMore: () -> Unit,
+    onPgcRetry: () -> Unit
 ) {
     Scaffold(
         containerColor = Canvas,
         bottomBar = {
-            Column {
-                playingVideo?.let { video ->
-                    Divider(color = Line)
-                    Row(Modifier.fillMaxWidth().background(Panel).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable(onClick = onOpenAudio).padding(vertical = 10.dp)) {
-                            Text(video.title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                        IconButton(onClick = onToggleAudio) {
-                            Icon(if (audioPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (audioPlaying) tr("暂停音频") else tr("播放音频"), tint = Signal)
-                        }
-                    }
-                }
-                BottomNav(selected = selected, onNavigate = onNavigate)
-            }
+            BottomNav(selected = selected, onNavigate = onNavigate)
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
@@ -1140,6 +1277,14 @@ private fun AppScaffold(
                     isLoadingMore = isLoadingMore,
                     hasMore = hasMore,
                     errorText = errorText
+                )
+                Screen.PGC_HOME -> PgcHomeScreen(
+                    seasonType = pgcType, items = pgcItems, isLoading = pgcLoading,
+                    errorText = pgcError, hasMore = pgcHasMore, text = pgcText,
+                    submittedQuery = pgcSubmittedQuery,
+                    onTextChanged = onPgcTextChanged, onSearch = onPgcSearch,
+                    onClearSearch = onPgcClear, onTypeChanged = onPgcTypeChanged,
+                    onOpenItem = onOpenPgc, onLoadMore = onPgcLoadMore, onRetry = onPgcRetry
                 )
                 Screen.PROFILE -> ProfileScreen(
                     isLoggedIn = isLoggedIn,
@@ -1653,6 +1798,8 @@ private fun SettingsScreen(
     continueVideoInBackground: Boolean,
     autoBackgroundAudio: Boolean,
     onAutoBackgroundAudioChanged: (Boolean) -> Unit,
+    defaultQuality: Int,
+    onDefaultQualityChanged: (Int) -> Unit,
     onBack: () -> Unit,
     onContinueVideoInBackgroundChanged: (Boolean) -> Unit
 ) {
@@ -1721,6 +1868,24 @@ private fun SettingsScreen(
                 Spacer(Modifier.height(22.dp))
                 Text(tr("普通视频播放"), color = Signal, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
+                Text(tr("默认播放画质"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(tr("进入视频时使用该画质，可在播放器设置中临时调整；4K 需要账号和视频支持。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(playerQualities, key = { it.qn }) { option ->
+                        OutlinedButton(
+                            onClick = { onDefaultQualityChanged(option.qn) },
+                            border = BorderStroke(1.dp, if (defaultQuality == option.qn) Signal else Line),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            Text(tr(option.label), color = if (defaultQuality == option.qn) Signal else Muted,
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(tr("退到后台自动听视频"), color = Ink, style = MaterialTheme.typography.titleMedium)
@@ -1779,6 +1944,7 @@ private fun BottomNav(selected: Screen, onNavigate: (Screen) -> Unit) {
     Surface(color = Canvas, tonalElevation = 0.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(68.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             NavItem(tr("搜索"), Icons.Default.Search, selected == Screen.SEARCH) { onNavigate(Screen.SEARCH) }
+            NavItem(tr("影视"), Icons.Default.Movie, selected == Screen.PGC_HOME) { onNavigate(Screen.PGC_HOME) }
             NavItem(tr("个人"), Icons.Default.Person, selected == Screen.PROFILE) { onNavigate(Screen.PROFILE) }
         }
     }
@@ -1808,23 +1974,29 @@ private fun DetailScreen(
     isAudioLoading: Boolean,
     audioStatus: String,
     startPage: Int = 1,
-    startPositionMs: Long = 0L
+    startPositionMs: Long = 0L,
+    defaultQuality: Int = 0,
+    canAppendToQueue: Boolean = false,
+    onAppendToQueue: (Int, List<VideoPage>) -> Unit = { _, _ -> },
+    audioPlaying: Boolean = false
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var bookmarked by rememberSaveable(video.id) { mutableStateOf(false) }
     var pages by remember(video.id) { mutableStateOf(emptyList<VideoPage>()) }
-    var selectedPage by rememberSaveable(video.id) { mutableStateOf(startPage.coerceAtLeast(1)) }
+    var selectedPage by rememberSaveable(video.id) {
+        mutableStateOf(resolveStartPage(startPage, loadLastVideoPage(context, video.id)))
+    }
     var comments by remember(video.id) { mutableStateOf(emptyList<VideoComment>()) }
     var commentsLoading by remember(video.id) { mutableStateOf(true) }
     var commentsError by remember(video.id) { mutableStateOf("") }
     var playbackRate by rememberSaveable(video.id) { mutableStateOf(1f) }
-    var quality by rememberSaveable(video.id) { mutableStateOf(0) }
+    var quality by rememberSaveable(video.id) { mutableStateOf(defaultQuality) }
     var danmakuEnabled by rememberSaveable(video.id) { mutableStateOf(true) }
     var subtitlesEnabled by rememberSaveable(video.id) { mutableStateOf(true) }
     var danmakuOpacity by rememberSaveable(video.id) { mutableStateOf(1f) }
     var showPlayerSettings by remember { mutableStateOf(false) }
     var showDownload by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var playerView by remember { mutableStateOf<WebView?>(null) }
     VideoBackgroundHandoff(playerView, autoBackgroundAudio, selectedPage, pages) { position, rate ->
         onAutoPlayInBackground(selectedPage, position, rate, pages)
@@ -1843,6 +2015,15 @@ private fun DetailScreen(
     }
     LaunchedEffect(audioResume) {
         audioResume?.let { selectedPage = it.first; resumePosition = it.second; autoplay = true }
+    }
+    LaunchedEffect(video.id, selectedPage) {
+        saveLastVideoPage(context, video.id, selectedPage)
+    }
+    LaunchedEffect(audioPlaying, playerView) {
+        if (audioPlaying) {
+            playerView?.takeUnless { (it as? SafeWebView)?.released == true }
+                ?.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})()", null)
+        }
     }
     LaunchedEffect(video.id, cookie, commentsRefresh) {
         runCatching { BiliApi.pages(video.id, cookie) }
@@ -1938,7 +2119,7 @@ private fun DetailScreen(
                         subtitlesEnabled = subtitlesEnabled,
                         danmakuOpacity = danmakuOpacity,
                         initialPositionMs = resumePosition,
-                        autoplay = autoplay,
+                        autoplay = autoplay && !audioPlaying,
                         aspectRatio = pages.firstOrNull { it.page == selectedPage }?.aspectRatio,
                         onPlayerReady = { playerView = it }
                     )
@@ -1975,6 +2156,20 @@ private fun DetailScreen(
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (isAudioLoading) tr("正在准备音频…") else tr("后台听视频 · %s", video.duration))
+                    }
+                    if (canAppendToQueue) {
+                        Spacer(Modifier.height(9.dp))
+                        OutlinedButton(
+                            onClick = { onAppendToQueue(selectedPage, pages) },
+                            enabled = pages.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                            border = BorderStroke(1.dp, Line),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("加入播放列表"))
+                        }
                     }
                     Spacer(Modifier.height(9.dp))
                     OutlinedButton(onClick = { showDownload = true }, modifier = Modifier.fillMaxWidth(),
@@ -2065,6 +2260,91 @@ private fun DetailScreen(
     )
 }
 
+@Composable
+private fun PgcPlayerScreen(
+    seasonTitle: String,
+    episodeId: Long,
+    episodeCid: Long,
+    episodeTitle: String,
+    cookie: String,
+    defaultQuality: Int,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var quality by rememberSaveable(episodeId) { mutableStateOf(defaultQuality) }
+    var playbackRate by rememberSaveable(episodeId) { mutableStateOf(1f) }
+    var danmakuEnabled by rememberSaveable(episodeId) { mutableStateOf(true) }
+    var subtitlesEnabled by rememberSaveable(episodeId) { mutableStateOf(true) }
+    var danmakuOpacity by rememberSaveable(episodeId) { mutableStateOf(1f) }
+    var showPlayerSettings by remember { mutableStateOf(false) }
+    val title = episodeTitle.ifBlank { tr("视频") }
+    val shareTitle = if (episodeTitle.isBlank()) seasonTitle else "$seasonTitle · $episodeTitle"
+    Column(Modifier.fillMaxSize().background(Canvas)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Ink)
+            }
+            Text(title, color = Ink, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = { shareLink(context, shareTitle, pgcShareText(shareTitle, 0L, episodeId)) }) {
+                Icon(Icons.Default.Share, contentDescription = tr("分享视频"), tint = Muted)
+            }
+        }
+        Divider(color = Line)
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
+                    Text(seasonTitle, color = Signal, style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Text(title, color = Ink, style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(14.dp))
+                    OfficialVideoPlayer(
+                        video = VideoItem("ep$episodeId", title, seasonTitle, "", "", "", "", "影视"),
+                        cookie = cookie,
+                        quality = quality,
+                        playbackRate = playbackRate,
+                        danmakuEnabled = danmakuEnabled,
+                        subtitlesEnabled = subtitlesEnabled,
+                        danmakuOpacity = danmakuOpacity,
+                        episodeId = episodeId,
+                        episodeCid = episodeCid,
+                        onPlayerReady = {}
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    PlayerControlBar(
+                        playbackRate = playbackRate,
+                        quality = quality,
+                        danmakuEnabled = danmakuEnabled,
+                        subtitlesEnabled = subtitlesEnabled,
+                        onOpenSettings = { showPlayerSettings = true },
+                        onToggleDanmaku = { danmakuEnabled = !danmakuEnabled }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(tr("双击画面快进或快退 10 秒，长按画面临时 2 倍速"), color = Dim,
+                        style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(16.dp))
+                    Text(tr("大会员内容需账号具备对应权益"), color = Muted,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+    if (showPlayerSettings) PlayerSettingsDialog(
+        playbackRate = playbackRate,
+        quality = quality,
+        danmakuEnabled = danmakuEnabled,
+        subtitlesEnabled = subtitlesEnabled,
+        danmakuOpacity = danmakuOpacity,
+        onPlaybackRateChanged = { playbackRate = it },
+        onQualityChanged = { quality = it },
+        onDanmakuChanged = { danmakuEnabled = it },
+        onSubtitlesChanged = { subtitlesEnabled = it },
+        onDanmakuOpacityChanged = { danmakuOpacity = it },
+        onDismiss = { showPlayerSettings = false }
+    )
+}
+
 private fun readPlayerPosition(view: WebView?, fallback: Long, onPosition: (Long) -> Unit) {
     readPlayerSnapshot(view, fallback) { position, _ -> onPosition(position) }
 }
@@ -2075,10 +2355,14 @@ internal fun videoShareText(video: VideoItem): String {
 }
 
 private fun shareVideo(context: Context, video: VideoItem) {
+    shareLink(context, video.title, videoShareText(video))
+}
+
+internal fun shareLink(context: Context, subject: String, text: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, video.title)
-        putExtra(Intent.EXTRA_TEXT, videoShareText(video))
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
     }
     runCatching { context.startActivity(Intent.createChooser(send, tr("分享视频"))) }
         .onFailure { Toast.makeText(context, tr("无法分享视频"), Toast.LENGTH_SHORT).show() }
@@ -2380,17 +2664,24 @@ private fun OfficialVideoPlayer(
     initialPositionMs: Long = 0L,
     autoplay: Boolean = true,
     aspectRatio: Float? = null,
+    episodeId: Long = 0L,
+    episodeCid: Long = 0L,
     onPlayerReady: (WebView?) -> Unit
 ) {
     val portrait = isPortraitAspect(aspectRatio)
     val playerHeight = if (portrait) 420.dp else 232.dp
-    val playerUrl = remember(video.id, pageNumber, quality, autoplay) {
+    val playerUrl = remember(video.id, episodeId, episodeCid, pageNumber, quality, autoplay) {
         val qualityParam = if (quality > 0) "&quality=$quality" else ""
-        "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$pageNumber&p=$pageNumber$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=${if (autoplay) 1 else 0}"
+        val common = "$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=${if (autoplay) 1 else 0}"
+        if (episodeId > 0L) {
+            "https://player.bilibili.com/player.html?ep_id=$episodeId&cid=$episodeCid$common"
+        } else {
+            "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$pageNumber&p=$pageNumber$common"
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     var webViewRef by remember { mutableStateOf<SafeWebView?>(null) }
-    TrackWebVideoWatching(webViewRef, video.id)
+    if (episodeId <= 0L) TrackWebVideoWatching(webViewRef, video.id)
     var isFullscreen by remember { mutableStateOf(false) }
     var chromeClient by remember { mutableStateOf<OfficialPlayerChromeClient?>(null) }
     var playerError by remember(playerUrl) { mutableStateOf("") }
@@ -2661,6 +2952,7 @@ internal object BiliApi {
     private const val REFERER = "https://www.bilibili.com/"
     private data class CachedView(val time: Long, val data: String)
     private val viewCache = linkedMapOf<String, CachedView>()
+    @Volatile private var guestBuvid: String? = null
 
     fun clearCache() = synchronized(viewCache) { viewCache.clear() }
 
@@ -3152,6 +3444,149 @@ internal object BiliApi {
         )
     }
 
+    private fun guestBuvidCookie(): String {
+        guestBuvid?.let { return it }
+        synchronized(this) {
+            guestBuvid?.let { return it }
+            val data = runCatching {
+                request("https://api.bilibili.com/x/frontend/finger/spi", "", allowLoggedOut = true)
+                    .optJSONObject("data")
+            }.getOrNull()
+            val value = listOfNotNull(
+                data?.optString("b_3")?.takeIf { it.isNotBlank() }?.let { "buvid3=$it" },
+                data?.optString("b_4")?.takeIf { it.isNotBlank() }?.let { "buvid4=$it" }
+            ).joinToString("; ")
+            guestBuvid = value
+            return value
+        }
+    }
+
+    /** 影视搜索需要访客 buvid；账号 Cookie 已包含时不重复添加。 */
+    private fun searchCookie(cookie: String): String =
+        if (cookie.contains("buvid3=")) cookie
+        else listOf(cookie, guestBuvidCookie()).filter { it.isNotBlank() }.joinToString("; ")
+
+    suspend fun pgcList(seasonType: Int, page: Int, cookie: String): PgcPage = withContext(Dispatchers.IO) {
+        val type = if (seasonType == 2) 2 else 1
+        val url = "https://api.bilibili.com/pgc/season/index/result?season_type=$type&order=3&st=1&sort=0" +
+            "&page=${page.coerceAtLeast(1)}&season_version=-1&area=-1&is_finish=-1&copyright=-1" +
+            "&season_status=-1&season_month=-1&year=-1&style_id=-1&spell=&vmid=&page_size=20&type=1"
+        val data = request(url, cookie).optJSONObject("data")
+            ?: return@withContext PgcPage(emptyList(), false)
+        val list = data.optJSONArray("list") ?: return@withContext PgcPage(emptyList(), false)
+        val items = buildList {
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                val seasonId = item.optLong("season_id", 0L)
+                if (seasonId <= 0L) continue
+                add(PgcItem(
+                    seasonId = seasonId,
+                    title = cleanHtml(item.optString("title")).ifBlank { trOffMain("未命名%s", trOffMain(if (type == 1) "番剧" else "电影")) },
+                    cover = coverUrl(item),
+                    indexShow = item.optString("index_show").trim(),
+                    badge = item.optString("badge").trim(),
+                    rating = item.optString("rating").trim(),
+                    seasonType = type
+                ))
+            }
+        }
+        PgcPage(items, list.length() >= 20)
+    }
+
+    suspend fun searchPgc(keyword: String, cookie: String): List<PgcItem> = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(keyword, "UTF-8")
+        val requestCookie = searchCookie(cookie)
+        var lastError: Exception? = null
+        var succeeded = false
+        val items = buildList {
+            for (type in listOf("media_bangumi", "media_ft")) {
+                try {
+                    val data = request(
+                        "https://api.bilibili.com/x/web-interface/search/type?search_type=$type&keyword=$encoded&page=1",
+                        requestCookie, "https://search.bilibili.com/"
+                    ).optJSONObject("data") ?: continue
+                    val result = data.optJSONArray("result") ?: continue
+                    succeeded = true
+                    val seasonType = if (type == "media_ft") 2 else 1
+                    for (i in 0 until result.length()) {
+                        val item = result.optJSONObject(i) ?: continue
+                        val seasonId = item.optLong("season_id", 0L)
+                        if (seasonId <= 0L) continue
+                        val badge = item.optJSONArray("badges")?.optJSONObject(0)?.optString("text").orEmpty()
+                        val score = item.optJSONObject("media_score")?.optDouble("score", 0.0) ?: 0.0
+                        add(PgcItem(
+                            seasonId = seasonId,
+                            title = cleanHtml(item.optString("title")).ifBlank {
+                                trOffMain("未命名%s", trOffMain(if (seasonType == 2) "电影" else "番剧"))
+                            },
+                            cover = coverUrl(item),
+                            indexShow = item.optString("index_show").trim(),
+                            badge = badge,
+                            rating = if (score > 0.0) String.format(Locale.CHINA, "%.1f", score) else "",
+                            seasonType = seasonType
+                        ))
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    lastError = error
+                }
+            }
+        }.distinctBy { it.seasonId }
+        if (!succeeded && lastError != null) throw lastError!!
+        items
+    }
+
+    suspend fun pgcSeason(seasonId: Long, cookie: String): PgcSeason = withContext(Dispatchers.IO) {
+        val result = request("https://api.bilibili.com/pgc/view/web/season?season_id=$seasonId", cookie)
+            .optJSONObject("result") ?: error(trOffMain("视频信息暂时不可用"))
+        val episodeItems = result.optJSONArray("episodes") ?: JSONArray()
+        val episodes = buildList {
+            for (i in 0 until episodeItems.length()) {
+                val item = episodeItems.optJSONObject(i) ?: continue
+                val epId = item.optLong("id", 0L)
+                if (epId <= 0L) continue
+                add(PgcEpisode(
+                    epId = epId,
+                    cid = item.optLong("cid", 0L),
+                    title = cleanHtml(item.optString("title")).ifBlank { trOffMain("第%d集", i + 1) },
+                    longTitle = cleanHtml(item.optString("long_title")),
+                    duration = formatDuration((item.optLong("duration", 0L) / 1000L).toInt()),
+                    cover = coverUrl(item),
+                    badge = item.optString("badge").ifBlank {
+                        item.optJSONArray("badges")?.optJSONObject(0)?.optString("text").orEmpty()
+                    }
+                ))
+            }
+        }
+        val areas = buildList {
+            val array = result.optJSONArray("areas") ?: return@buildList
+            for (i in 0 until array.length()) {
+                array.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+        val styles = buildList {
+            val array = result.optJSONArray("styles")
+            if (array != null) {
+                for (i in 0 until array.length()) {
+                    array.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            } else {
+                addAll(result.optString("styles").split('/').map { it.trim() }.filter { it.isNotBlank() })
+            }
+        }
+        val score = result.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
+        PgcSeason(
+            seasonId = result.optLong("season_id", seasonId),
+            title = cleanHtml(result.optString("title")).ifBlank { trOffMain("未命名%s", trOffMain("视频")) },
+            cover = CoverUrls.normalize(result.optString("cover")),
+            summary = cleanHtml(result.optString("evaluate")).trim(),
+            rating = if (score > 0.0) String.format(Locale.CHINA, "%.1f", score) else "",
+            subtitle = (areas + styles).distinct().joinToString(" · "),
+            episodes = episodes
+        )
+    }
+
     private fun mediaToVideo(item: JSONObject?): VideoItem? {
         item ?: return null
         val bvid = item.optString("bvid").ifBlank { item.optString("bv_id") }
@@ -3369,6 +3804,25 @@ private fun saveSession(context: Context, cookie: String) {
 
 private fun loadContinueVideoInBackground(context: Context): Boolean =
     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getBoolean("continue_video_in_background", false)
+
+private fun loadDefaultQuality(context: Context): Int =
+    context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getInt("default_player_quality", 0)
+
+private fun saveDefaultQuality(context: Context, quality: Int) {
+    context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit()
+        .putInt("default_player_quality", quality)
+        .apply()
+}
+
+internal fun resolveStartPage(requestedStartPage: Int, savedPage: Int): Int =
+    if (requestedStartPage > 1) requestedStartPage else savedPage.coerceAtLeast(1)
+
+private fun loadLastVideoPage(context: Context, bvid: String): Int =
+    context.getSharedPreferences("video_pages", Context.MODE_PRIVATE).getInt(bvid, 1)
+
+private fun saveLastVideoPage(context: Context, bvid: String, page: Int) {
+    context.getSharedPreferences("video_pages", Context.MODE_PRIVATE).edit().putInt(bvid, page).apply()
+}
 
 private fun saveContinueVideoInBackground(context: Context, enabled: Boolean) {
     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit()

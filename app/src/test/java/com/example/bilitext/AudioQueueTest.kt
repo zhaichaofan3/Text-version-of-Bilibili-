@@ -31,4 +31,22 @@ class AudioQueueTest {
             "bilitext://audio/${video.id}/2001", "bilitext://audio/${video.id}/2/",
             "bilitext://audio/${video.id}/02").forEach { assertNull(it, AudioAddress.parse(it)) }
     }
+
+    @Test fun appendedQueueKeepsExistingOrderAndSkipsDuplicates() {
+        val existing = listOf(
+            AudioTrack("BV1PTHS6MEC5", "Video", "Author", 1, "One"),
+            AudioTrack("BV1PTHS6MEC5", "Video", "Author", 2, "Two")
+        )
+        val additions = listOf(
+            AudioTrack("BV1PTHS6MEC5", "Video", "Author", 2, "Two"),
+            AudioTrack("BV1xx411c7mD", "Other", "Other UP", 1, "Part")
+        )
+        assertEquals(listOf("BV1PTHS6MEC5:1", "BV1PTHS6MEC5:2", "BV1xx411c7mD:1"),
+            AudioQueuePlan.append(existing, additions).map { it.id })
+    }
+
+    @Test fun appendingTheSameVideoTwiceDoesNotGrowTheQueue() {
+        val existing = AudioQueuePlan.fromPages(video, pages, 1).tracks
+        assertEquals(existing, AudioQueuePlan.append(existing, existing))
+    }
 }

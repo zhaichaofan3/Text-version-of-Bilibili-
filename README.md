@@ -10,7 +10,11 @@
 - UP 主视频页右上角可请求添加到桌面，快捷方式直接打开该 UP 主的应用内主页
 - 设置可开启视频封面，封面使用内存和磁盘缓存，不随源码打包图片
 - 视频详情支持官方播放器、全屏、弹幕、清晰度、倍速和多分集切换；横向视频全屏为横屏，竖向视频使用竖向播放区域和竖屏全屏
+- 设置可选择默认播放画质：自动、4K、1080P、720P、480P 或 360P，进入视频时自动应用
 - 视频详情可分享视频标题和哔哩哔哩链接，通过系统分享面板发送到其他应用
+- 多集视频会记住上次观看的分集，退出后重新进入自动回到该集
+- 底部“影视”页按热度展示 B 站番剧和电影，支持分类浏览、关键词搜索、评分、选集和官方播放器播放；大会员内容取决于账号权益
+- 后台音频页返回后收缩为悬浮小窗继续播放；在视频详情可把当前视频加入后台播放列表，重复分集自动去重
 - 播放器设置支持 360P 到 1080P 画质档位、0.5x 到 2x 倍速、字幕开关和弹幕透明度
 - 视频画面支持双击快进/快退 10 秒，长按临时 2 倍速，松手恢复当前倍速
 - 评论从 B 站接口加载
@@ -99,6 +103,24 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 视频详情会根据视频尺寸适配播放区域。竖向视频使用居中的窄高画面，页面布局和播放器比例同步调整；进入全屏时保持竖屏方向，横向视频仍使用横屏。多分集视频切换分集后会按当前分集重新适配，宽高比接近 1:1 的视频按横向播放器处理。
 
+## 影视与番剧
+
+底部“影视”页按哔哩哔哩热度展示番剧和电影，可切换“番剧／电影”，也可以直接输入关键词搜索，例如输入 `harry` 可找到哈利·波特系列电影。每张卡片显示海报、分类、更新信息和评分，点击进入详情后可查看简介、评分和选集。
+
+选择分集后使用 B 站官方播放器按 `ep_id` 播放。能否观看完整内容和 4K 画质取决于视频本身、账号登录状态及大会员权益；没有对应权益时由官方播放器显示提示，应用不会绕过官方限制。影视详情和播放页的分享按钮会发送作品标题和哔哩哔哩番剧链接。
+
+## 后台小窗与播放列表
+
+在“听视频”页面按返回键，音频不会中断，而是收缩为当前页面右下角的悬浮小窗，显示标题和播放状态，可直接暂停／继续，点击小窗回到完整播放页。小窗在搜索、影视、个人和视频详情等页面均可用。
+
+后台音频播放时，其他视频详情的“后台听视频”下方会出现“加入播放列表”。点击后把该视频的分集追加到当前队列末尾，按 `bvid + 分集` 去重，不改变当前播放位置；可在“听视频 → 播放列表”查看。
+
+## 默认画质与分集记忆
+
+在“个人 → 设置 → 普通视频播放 → 默认播放画质”选择自动、4K、1080P、720P、480P 或 360P。新打开的视频会使用该画质，播放器设置中仍可针对当前视频临时调整。4K 需要账号和视频本身支持。
+
+多集视频会按视频记录上次观看的分集：切换到第 2 集后退出，再次打开同一视频会直接回到第 2 集。从观看历史进入时，优先使用历史记录中的分集。
+
 统计保存在本机，从此版本开始累计，不回填历史记录，也不按账号分开。应用时长仅计算前台停留；听音频时长计算实际播放，包含后台及离线播放，暂停和缓冲不计入。分类按前台实际观看视频的时间排序，使用接口返回的分类，分类未知时暂不参与排序。倍速、拖动和循环不会增加虚假的使用时长。
 
 音频播放页的倍速按钮提供 0.5、0.75、1、1.25、1.5、1.75 和 2 倍速，立即应用并随播放队列保存。
@@ -151,6 +173,7 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/UsageDashboard.kt`：搜索首屏概览与稍后再看预览
 - `app/src/main/java/com/example/bilitext/FollowingScreen.kt`：关注列表与 UP 主条目
 - `app/src/main/java/com/example/bilitext/HistoryScreen.kt`：观看历史列表、观看进度与续播入口
+- `app/src/main/java/com/example/bilitext/PgcScreens.kt`：影视首页、番剧／电影卡片、搜索与选集详情
 - `app/src/main/java/com/example/bilitext/AuthorCollections.kt`：合集和系列的数据模型
 - `app/src/main/java/com/example/bilitext/CollectionScreen.kt`：合集和系列的内容页
 - `app/src/main/java/com/example/bilitext/RecommendationFeed.kt`：首页推荐视频列表与换一批
@@ -161,7 +184,7 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/VideoCover.kt`：封面地址校验、缓存加载和列表封面组件
 - `app/src/main/java/com/example/bilitext/WatchingTracker.kt`：在线和缓存视频的实际观看计时
 - `app/src/main/java/com/example/bilitext/AudioQueue.kt`：分集队列、内部音频地址和播放状态保存
-- `app/src/main/java/com/example/bilitext/AudioQueueUi.kt`：播放列表及上一集／下一集
+- `app/src/main/java/com/example/bilitext/AudioQueueUi.kt`：播放列表、上一集／下一集和后台音频悬浮小窗
 - `app/src/main/java/com/example/bilitext/AudioRangeLoop.kt`：区间时间解析、校验和跳转规则
 - `app/src/main/java/com/example/bilitext/AudioRepeatUi.kt`：循环模式选择及区间设置
 - `app/src/main/java/com/example/bilitext/DownloadStore.kt`：缓存索引和持久下载任务

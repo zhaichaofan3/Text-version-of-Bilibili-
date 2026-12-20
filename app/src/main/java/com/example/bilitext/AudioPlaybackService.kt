@@ -181,7 +181,48 @@ class AudioPlaybackService : MediaSessionService() {
                 stopSelf()
             }
         }
+        if (intent?.action == ACTION_APPEND) {
+            startForegroundCompat(buildStartupNotification(title, author))
+            AudioQueueStore.takeRequest(this, intent.getStringExtra(EXTRA_QUEUE_REQUEST).orEmpty())?.let(::appendQueue)
+        }
         return START_NOT_STICKY
+    }
+
+    private fun buildMediaItems(tracks: List<AudioTrack>): List<MediaItem> = tracks.map { track ->
+        MediaItem.Builder().setMediaId(track.id)
+            .setUri(track.address).setMimeType(MimeTypes.AUDIO_MP4)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(track.label).setArtist(track.author)
+                .setExtras(Bundle().apply {
+                    putString(EXTRA_BVID, track.bvid); putInt(EXTRA_PAGE, track.page)
+                    putString(EXTRA_VIDEO_TITLE, track.videoTitle); putString(EXTRA_PART_TITLE, track.partTitle)
+                }).build()).build()
+    }
+
+    /** 把新视频的分集追加到当前队列，保持当前播放位置和播放状态。 */
+    private fun appendQueue(addition: SavedAudioQueue) {
+        val current = player ?: return
+        if (activeTracks.isEmpty()) {
+            setQueue(addition, true)
+            return
+        }
+        val merged = AudioQueuePlan.append(activeTracks, addition.tracks)
+        if (merged.size == activeTracks.size) {
+            persistQueue()
+            return
+        }
+        val index = current.currentMediaItemIndex.coerceIn(0, activeTracks.lastIndex)
+        val position = if (current.playbackState == Player.STATE_ENDED) 0L else current.currentPosition.coerceAtLeast(0L)
+        val speed = current.playbackParameters.speed
+        val wasPlaying = current.playWhenReady
+        activeTracks = merged
+        current.setMediaItems(buildMediaItems(merged), index, position)
+        current.setPlaybackSpeed(speed)
+        if (wasPlaying) {
+            current.prepare()
+            current.play()
+        }
+        rangeLoop?.let { scheduleRangeMessage(); enforceRange() }
+        persistQueue()
     }
 
     private fun setQueue(queue: SavedAudioQueue, play: Boolean) {
@@ -189,13 +230,7 @@ class AudioPlaybackService : MediaSessionService() {
         startingPlayback = play
         clearRange(restoreRepeat = false)
         activeTracks = queue.tracks
-        val items = queue.tracks.map { track -> MediaItem.Builder().setMediaId(track.id)
-            .setUri(track.address).setMimeType(MimeTypes.AUDIO_MP4)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(track.label).setArtist(track.author)
-                .setExtras(Bundle().apply {
-                    putString(EXTRA_BVID, track.bvid); putInt(EXTRA_PAGE, track.page)
-                    putString(EXTRA_VIDEO_TITLE, track.videoTitle); putString(EXTRA_PART_TITLE, track.partTitle)
-                }).build()).build() }
+        val items = buildMediaItems(queue.tracks)
         current.setMediaItems(items, queue.index, queue.position)
         current.setPlaybackSpeed(queue.rate)
         current.repeatMode = queue.repeat
@@ -349,6 +384,7 @@ class AudioPlaybackService : MediaSessionService() {
         private const val PLAYBACK_CHANNEL_ID = "bili_text_playback"
         private const val NOTIFICATION_ID = 1001
         const val ACTION_PLAY = "com.example.bilitext.action.PLAY"
+        const val ACTION_APPEND = "com.example.bilitext.action.APPEND"
         const val ACTION_ARM_HANDOFF = "com.example.bilitext.action.ARM_HANDOFF"
         const val ACTION_DISARM_HANDOFF = "com.example.bilitext.action.DISARM_HANDOFF"
         const val ACTION_SET_TIMER = "com.example.bilitext.action.SET_TIMER"

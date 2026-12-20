@@ -3,7 +3,7 @@ package com.example.bilitext
 import java.io.Serializable
 import java.util.UUID
 
-internal enum class Screen { SEARCH, PROFILE, DETAIL, AUDIO_PLAYER, AUTHOR_VIDEOS, SETTINGS, LOGIN_WEB, FAVORITES, WATCH_LATER, DOWNLOADS, FOLLOWINGS, COLLECTION_VIDEOS, RECOMMEND_SELECTION, HISTORY }
+internal enum class Screen { SEARCH, PROFILE, DETAIL, AUDIO_PLAYER, AUTHOR_VIDEOS, SETTINGS, LOGIN_WEB, FAVORITES, WATCH_LATER, DOWNLOADS, FOLLOWINGS, COLLECTION_VIDEOS, RECOMMEND_SELECTION, HISTORY, PGC_HOME, PGC_DETAIL, PGC_PLAYER }
 
 internal data class VideoItem(
     val id: String,
@@ -30,7 +30,12 @@ internal data class NavigationEntry(
     val collectionName: String = "",
     val collectionCount: Int = 0,
     val startPage: Int = 1,
-    val startPositionMs: Long = 0L
+    val startPositionMs: Long = 0L,
+    val pgcSeasonId: Long = 0L,
+    val pgcEpisodeId: Long = 0L,
+    val pgcCid: Long = 0L,
+    val pgcTitle: String = "",
+    val pgcEpisodeTitle: String = ""
 ) : Serializable {
     /** 作者页的稳定标识：从视频进入用 bvid，从关注列表进入用 mid。 */
     fun authorTargetKey(): String =
@@ -54,18 +59,25 @@ internal data class AppNavigation(
         collectionName: String = "",
         collectionCount: Int = 0,
         startPage: Int = 1,
-        startPositionMs: Long = 0L
+        startPositionMs: Long = 0L,
+        pgcSeasonId: Long = 0L,
+        pgcEpisodeId: Long = 0L,
+        pgcCid: Long = 0L,
+        pgcTitle: String = "",
+        pgcEpisodeTitle: String = ""
     ): AppNavigation = copy(entries = entries + NavigationEntry(
         screen, video, authorMid = authorMid, authorName = authorName,
         collectionId = collectionId, collectionKind = collectionKind,
         collectionName = collectionName, collectionCount = collectionCount,
-        startPage = startPage, startPositionMs = startPositionMs
+        startPage = startPage, startPositionMs = startPositionMs,
+        pgcSeasonId = pgcSeasonId, pgcEpisodeId = pgcEpisodeId, pgcCid = pgcCid,
+        pgcTitle = pgcTitle, pgcEpisodeTitle = pgcEpisodeTitle
     ))
 
     fun back(): AppNavigation = if (entries.size > 1) copy(entries = entries.dropLast(1)) else root(Screen.SEARCH)
 
     fun root(screen: Screen): AppNavigation {
-        require(screen == Screen.SEARCH || screen == Screen.PROFILE)
+        require(screen == Screen.SEARCH || screen == Screen.PROFILE || screen == Screen.PGC_HOME)
         return AppNavigation(listOf(NavigationEntry(screen, key = screen.name.lowercase())))
     }
 }

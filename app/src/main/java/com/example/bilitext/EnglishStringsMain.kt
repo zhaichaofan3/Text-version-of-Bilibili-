@@ -246,5 +246,27 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "没有匹配的历史记录" to "No matching history",
     "清空" to "Clear",
     "分享视频" to "Share video",
-    "无法分享视频" to "Can't share video"
+    "无法分享视频" to "Can't share video",
+    // 影视、画质与播放列表
+    "影视" to "Movies & TV",
+    "番剧" to "Anime",
+    "电影" to "Movies",
+    "番剧与电影，按哔哩哔哩热度排列。" to "Anime and movies, sorted by Bilibili popularity.",
+    "搜索电影、番剧" to "Search movies and anime",
+    "搜索结果" to "Search results",
+    "“%s”" to "“%s”",
+    "评分 %s" to "Rating %s",
+    "选集" to "Episodes",
+    "%d 集" to "%d episodes",
+    "暂无剧集" to "No episodes",
+    "大会员内容需账号具备对应权益" to "Premium titles require an eligible account.",
+    "会员" to "Premium",
+    "大会员" to "Premium",
+    "默认播放画质" to "Default quality",
+    "进入视频时使用该画质，可在播放器设置中临时调整；4K 需要账号和视频支持。" to "Used for new videos and adjustable in player settings. 4K requires account and video support.",
+    "加入播放列表" to "Add to queue",
+    "已加入播放列表" to "Added to queue",
+    "加入播放列表失败" to "Failed to add to queue",
+    "正在播放 · 小窗" to "Playing · mini player",
+    "已暂停 · 小窗" to "Paused · mini player"
 )
