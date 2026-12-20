@@ -162,6 +162,10 @@ private object CoverLoader {
     }
 }
 
+/** 供桌面快捷方式等场景复用的封面／头像位图加载，复用现有内存和磁盘缓存。 */
+internal suspend fun loadCoverBitmap(context: Context, url: String, targetWidth: Int): Bitmap? =
+    CoverLoader.load(context, CoverUrls.normalize(url), targetWidth)
+
 @Composable
 internal fun VideoCover(url: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current

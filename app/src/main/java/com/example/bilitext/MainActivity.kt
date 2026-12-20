@@ -401,6 +401,8 @@ private fun BiliTextApp(
     var authorCollectionsJob by remember { mutableStateOf<Job?>(null) }
     var authorScrollReset by remember { mutableStateOf(false) }
     var authorJob by remember { mutableStateOf<Job?>(null) }
+    var authorFace by remember { mutableStateOf("") }
+    var authorFaceMid by remember { mutableStateOf(0L) }
     var collectionVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var collectionLoading by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf("") }
@@ -443,6 +445,9 @@ private fun BiliTextApp(
     var miniY by rememberSaveable { mutableStateOf(-1f) }
     var audioResume by rememberSaveable { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
     var keepAudioOnBack by remember { mutableStateOf(false) }
+    var shortcutDialogVisible by remember { mutableStateOf(false) }
+    var shortcutIconStyle by remember { mutableStateOf(ShortcutIconStyle.DEFAULT) }
+    var shortcutSaving by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(controller, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -865,6 +870,19 @@ private fun BiliTextApp(
             else -> Unit
         }
     }
+    LaunchedEffect(authorMid, screen) {
+        if (screen == Screen.AUTHOR_VIDEOS && authorMid > 0L && authorFaceMid != authorMid) {
+            authorFaceMid = authorMid
+            authorFace = ""
+            authorFace = runCatching { BiliApi.authorFace(authorMid, cookie) }.getOrDefault("")
+        }
+    }
+    LaunchedEffect(shortcutDialogVisible) {
+        if (shortcutDialogVisible && authorFace.isBlank() && authorMid > 0L) {
+            runCatching { BiliApi.authorFace(authorMid, cookie) }.getOrDefault("")
+                .let { if (it.isNotBlank()) authorFace = it }
+        }
+    }
     LaunchedEffect(shortcutAuthor) {
         val target = shortcutAuthor ?: return@LaunchedEffect
         authorLoadedKey = ""
@@ -938,6 +956,9 @@ private fun BiliTextApp(
         authorVideos = emptyList()
         authorLoadedKey = ""
         authorMid = 0L
+        authorFace = ""
+        authorFaceMid = 0L
+        shortcutDialogVisible = false
         authorCollections = emptyList()
         authorCollectionsMid = 0L
         authorCollectionsError = ""
@@ -1057,14 +1078,11 @@ private fun BiliTextApp(
                 showCovers = homeDisplayOptions.covers,
                 canPin = authorMid > 0L && authorName.isNotBlank(),
                 onPinShortcut = {
-                    val activity = context.findActivity()
-                    val result = activity?.let { pinAuthorShortcut(it, authorMid, authorName) }
-                    val message = when (result) {
-                        PinShortcutResult.REQUESTED -> tr("已发送添加到桌面的请求")
-                        PinShortcutResult.ALREADY_PINNED -> tr("该 UP 主已在桌面")
-                        else -> tr("当前桌面无法添加快捷方式")
+                    shortcutIconStyle = loadShortcutIconStyle(context, authorMid)
+                    if (shortcutIconStyle == ShortcutIconStyle.AVATAR && authorFace.isBlank()) {
+                        shortcutIconStyle = ShortcutIconStyle.DEFAULT
                     }
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    shortcutDialogVisible = true
                 },
                 resetScrollToTop = authorScrollReset,
                 onResetScrollHandled = { authorScrollReset = false },
@@ -1288,6 +1306,46 @@ private fun BiliTextApp(
         onOpenWebLogin = {
             showLoginDialog = false
             navigation = navigation.push(Screen.LOGIN_WEB)
+        })
+    if (shortcutDialogVisible) AuthorShortcutDialog(
+        authorName = authorName,
+        avatarUrl = authorFace,
+        selected = shortcutIconStyle,
+        saving = shortcutSaving,
+        onSelect = { shortcutIconStyle = it },
+        onDismiss = { if (!shortcutSaving) shortcutDialogVisible = false },
+        onConfirm = {
+            val activity = context.findActivity()
+            if (activity == null) {
+                Toast.makeText(context, tr("当前桌面无法添加快捷方式"), Toast.LENGTH_SHORT).show()
+                shortcutDialogVisible = false
+            } else {
+                val requestedStyle = shortcutIconStyle
+                shortcutSaving = true
+                scope.launch {
+                    val avatar = if (requestedStyle == ShortcutIconStyle.AVATAR) {
+                        runCatching { loadCoverBitmap(context, authorFace, 256) }.getOrNull()
+                    } else null
+                    val effectiveStyle =
+                        if (requestedStyle == ShortcutIconStyle.AVATAR && avatar == null) ShortcutIconStyle.DEFAULT
+                        else requestedStyle
+                    val result = pinAuthorShortcut(activity, authorMid, authorName, effectiveStyle, avatar)
+                    if (result == PinShortcutResult.REQUESTED || result == PinShortcutResult.UPDATED) {
+                        saveShortcutIconStyle(context, authorMid, effectiveStyle)
+                    }
+                    shortcutSaving = false
+                    shortcutDialogVisible = false
+                    val message = when {
+                        requestedStyle == ShortcutIconStyle.AVATAR && avatar == null ->
+                            tr("头像加载失败，已使用默认图标")
+                        result == PinShortcutResult.REQUESTED -> tr("已发送添加到桌面的请求")
+                        result == PinShortcutResult.UPDATED -> tr("已请求更新桌面图标；若未变化，请移除后重新添加")
+                        result == PinShortcutResult.ALREADY_PINNED -> tr("该 UP 主已在桌面")
+                        else -> tr("当前桌面无法添加快捷方式")
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
         })
 }
 
@@ -3087,14 +3145,17 @@ internal object BiliApi {
     private const val PAGES_CACHE_MS = 5 * 60_000L
     private const val COMMENTS_CACHE_MS = 60_000L
     private const val WBI_CACHE_MS = 10 * 60_000L
+    private const val FACE_CACHE_MS = 10 * 60_000L
     private const val CACHE_ENTRIES = 32
     private data class CachedView(val time: Long, val data: String)
     private data class CachedPages(val time: Long, val pages: List<VideoPage>)
     private data class CachedComments(val time: Long, val comments: List<VideoComment>)
     private data class CachedWbi(val time: Long, val imgKey: String, val subKey: String)
+    private data class CachedFace(val time: Long, val url: String)
     private val viewCache = linkedMapOf<String, CachedView>()
     private val pagesCache = linkedMapOf<String, CachedPages>()
     private val commentsCache = linkedMapOf<String, CachedComments>()
+    private val faceCache = linkedMapOf<String, CachedFace>()
     private val viewLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
     @Volatile private var wbiCache: CachedWbi? = null
     @Volatile private var guestBuvid: String? = null
@@ -3103,6 +3164,7 @@ internal object BiliApi {
         synchronized(viewCache) { viewCache.clear() }
         synchronized(pagesCache) { pagesCache.clear() }
         synchronized(commentsCache) { commentsCache.clear() }
+        synchronized(faceCache) { faceCache.clear() }
         wbiCache = null
     }
 
@@ -3110,6 +3172,23 @@ internal object BiliApi {
         val data = videoView(bvid, cookie).optJSONObject("data")
         data?.optString("tname_v2").orEmpty().ifBlank { data?.optString("tname").orEmpty() }
             .ifBlank { fallback.takeUnless { it in setOf("视频", "热门", "缓存", "") }.orEmpty() }
+    }
+
+    suspend fun authorFace(mid: Long, cookie: String): String = withContext(Dispatchers.IO) {
+        if (mid <= 0L) return@withContext ""
+        val key = "$mid\u0000$cookie"
+        synchronized(faceCache) {
+            faceCache[key]?.takeIf { SystemClock.elapsedRealtime() - it.time < FACE_CACHE_MS }?.let { return@withContext it.url }
+        }
+        val url = CoverUrls.normalize(
+            request("https://api.bilibili.com/x/web-interface/card?mid=$mid", cookie)
+                .optJSONObject("data")?.optJSONObject("card")?.optString("face").orEmpty()
+        )
+        if (url.isNotBlank()) synchronized(faceCache) {
+            if (faceCache.size >= CACHE_ENTRIES) faceCache.remove(faceCache.keys.first())
+            faceCache[key] = CachedFace(SystemClock.elapsedRealtime(), url)
+        }
+        url
     }
 
     private fun cachedView(key: String): JSONObject? = synchronized(viewCache) {

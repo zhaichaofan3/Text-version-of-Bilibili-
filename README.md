@@ -9,7 +9,7 @@
 - 搜索视频，支持分页加载
 - 搜索首屏展示本机使用时长、听音频时长、最常观看分类和稍后再看预览；也可切换为推荐视频列表并随时换一批
 - 首页推荐可选择“综合推荐”“只看关注”或“指定 UP”；指定模式可在关注列表中多选 UP 主（最多 20 个）
-- UP 主视频页右上角可请求添加到桌面，快捷方式直接打开该 UP 主的应用内主页
+- UP 主视频页右上角可请求添加到桌面，可选用内置图标或 UP 主头像，快捷方式直接打开该 UP 主的应用内主页
 - 设置可开启视频封面，封面使用内存和磁盘缓存，不随源码打包图片
 - 视频详情支持官方播放器、全屏、弹幕、清晰度、倍速和多分集切换；横向视频全屏为横屏，竖向视频使用竖向播放区域和竖屏全屏
 - 设置可选择默认播放画质：自动、4K、1080P、720P、480P 或 360P，进入视频时自动应用
@@ -84,7 +84,9 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 ## 桌面快捷方式
 
-在任意 UP 主视频页（从关注列表或视频作者进入）点击右上角的“添加到桌面”图标，系统会弹出确认框，确认后主屏幕会出现该 UP 主的快捷方式。点击快捷方式会直接打开应用内该 UP 主的主页，并回到页面顶部，可继续查看合集、系列和投稿视频；返回键回到个人页。若该 UP 主的快捷方式已存在，会提示“已在桌面”而不会重复创建。是否支持固定快捷方式取决于手机桌面，部分桌面可能不提供该功能。
+在任意 UP 主视频页（从关注列表或视频作者进入）点击右上角的“添加到桌面”图标，会先弹出图标选择框：默认图标、UP 主头像，以及播放、星星、爱心、闪电、书签、音乐六种内置图标。头像从哔哩哔哩获取并裁成圆形，获取失败时自动回退默认图标；选择结果按 UP 主保存在本机，下次添加时自动选中。确认后系统弹出固定快捷方式确认框，确认后主屏幕会出现该 UP 主的快捷方式。
+
+点击快捷方式会直接打开应用内该 UP 主的主页，并回到页面顶部，可继续查看合集、系列和投稿视频；返回键回到个人页。若该 UP 主的快捷方式已存在，应用会请求更新图标和名称，部分桌面需要重新进入桌面或移除后重新添加才能看到变化。是否支持固定快捷方式取决于手机桌面，部分桌面可能不提供该功能。
 
 “视频列表”中的“显示视频封面”默认关闭。开启后搜索结果、收藏、稍后再看、UP 主视频和推荐列表会显示 16:9 封面，仅加载哔哩哔哩图片域名的 HTTPS 地址；封面缓存在应用内部，可在系统设置中清除应用缓存。
 
@@ -189,7 +191,9 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/RecommendationFeeds.kt`：关注动态、指定 UP 合并与来源文案
 - `app/src/main/java/com/example/bilitext/RecommendationSelection.kt`：指定推荐 UP 的本地保存
 - `app/src/main/java/com/example/bilitext/RecommendationSelectionScreen.kt`：选择推荐 UP 主界面
-- `app/src/main/java/com/example/bilitext/AuthorShortcut.kt`：UP 主桌面快捷方式
+- `app/src/main/java/com/example/bilitext/AuthorShortcut.kt`：UP 主桌面快捷方式、图标样式与头像裁切
+- `app/src/main/java/com/example/bilitext/AuthorShortcutUi.kt`：添加桌面快捷方式前的图标选择框
+- `app/src/main/res/drawable/shortcut_icon_*.xml`：六种内置快捷方式图标
 - `app/src/main/java/com/example/bilitext/VideoCover.kt`：封面地址校验、缓存加载和列表封面组件
 - `app/src/main/java/com/example/bilitext/WatchingTracker.kt`：在线和缓存视频的实际观看计时
 - `app/src/main/java/com/example/bilitext/AudioQueue.kt`：分集队列、内部音频地址和播放状态保存
