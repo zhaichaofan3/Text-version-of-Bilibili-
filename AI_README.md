@@ -1,7 +1,7 @@
 # BiliText AI 交接说明
 
 > 给下一个接手本项目的 AI／协作者。先读这一份，再按需读 `README.md`（用户文档）和 `CHANGELOG.md`（最近改动与验证记录）。
-> 最后更新：2026-12-20，对应提交 `089a075`。
+> 最后更新：2026-12-20。
 
 ## 1. 项目是什么
 
@@ -185,7 +185,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 
 ## 10. 当前状态与接续方式
 
-- 最新提交：`089a075 Improve loading performance and cache API responses`，工作区干净，本地与远端一致。
+- 最新提交用 `git log -1 --oneline` 查看；当前工作区干净，本地与远端一致。
 - 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）。
 - 详细功能与操作说明见 `README.md`；每轮改动、验证方式和实测结论见 `CHANGELOG.md` 顶部。
 - 接到新需求时的固定流程：读相关文件与 README 对应章节 → 实现 → 补纯逻辑测试 → `tools/verify.ps1` → 模拟器实测并截图确认 → 更新 README／CHANGELOG → 复制 APK 到 `dist/` → 提交推送并核对远端。
