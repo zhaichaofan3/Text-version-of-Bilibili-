@@ -33,7 +33,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,7 +50,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -129,7 +127,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -138,7 +135,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -168,7 +164,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private const val BROWSER_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
 
@@ -1263,42 +1258,28 @@ private fun BiliTextApp(
                 val rootBottomPx = with(density) { (if (isRoot) 78.dp else 12.dp).toPx() }
                 val defaultX = constraints.maxWidth - miniWidthPx - with(density) { 14.dp.toPx() }
                 val defaultY = constraints.maxHeight - miniHeightPx - navBottomPx - rootBottomPx
-                val storedX = if (miniX >= 0f) miniX else defaultX
-                val storedY = if (miniY >= 0f) miniY else defaultY
-                val (x, y) = clampMiniPosition(
-                    storedX, storedY, miniWidthPx, miniHeightPx,
-                    constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat() - navBottomPx, marginPx
+                MiniPlayerOverlay(
+                    video = miniVideo,
+                    isPlaying = audioPlaying,
+                    minimized = miniMinimized,
+                    initialX = miniX,
+                    initialY = miniY,
+                    defaultX = defaultX,
+                    defaultY = defaultY,
+                    widthPx = miniWidthPx,
+                    heightPx = miniHeightPx,
+                    viewportWidth = constraints.maxWidth.toFloat(),
+                    viewportHeight = constraints.maxHeight.toFloat() - navBottomPx,
+                    marginPx = marginPx,
+                    bottomReservePx = 0f,
+                    onPositionChanged = { x, y -> miniX = x; miniY = y },
+                    onClick = { navigation = navigation.push(Screen.AUDIO_PLAYER, miniVideo) },
+                    onToggle = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } },
+                    onContinueVideo = ::continueVideoPlayback,
+                    onMinimize = { miniMinimized = true },
+                    onClose = ::stopBackgroundAudio,
+                    onExpand = { miniMinimized = false }
                 )
-                Box(
-                    Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                        .pointerInput(miniMinimized, constraints.maxWidth, constraints.maxHeight) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                val baseX = if (miniX >= 0f) miniX else defaultX
-                                val baseY = if (miniY >= 0f) miniY else defaultY
-                                val next = clampMiniPosition(
-                                    baseX + drag.x, baseY + drag.y, miniWidthPx, miniHeightPx,
-                                    constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat() - navBottomPx, marginPx
-                                )
-                                miniX = next.first
-                                miniY = next.second
-                            }
-                        }
-                ) {
-                    if (miniMinimized) {
-                        MinimizedAudioPlayer(isPlaying = audioPlaying, onExpand = { miniMinimized = false })
-                    } else {
-                        MiniAudioPlayer(
-                            video = miniVideo,
-                            isPlaying = audioPlaying,
-                            onClick = { navigation = navigation.push(Screen.AUDIO_PLAYER, miniVideo) },
-                            onToggle = { controller?.let { if (it.isPlaying) it.pause() else playAudio(it) } },
-                            onContinueVideo = ::continueVideoPlayback,
-                            onMinimize = { miniMinimized = true },
-                            onClose = ::stopBackgroundAudio
-                        )
-                    }
-                }
             }
         }
     }
@@ -2149,24 +2130,29 @@ private fun DetailScreen(
         }
     }
     LaunchedEffect(video.id, cookie, commentsRefresh) {
-        runCatching { BiliApi.pages(video.id, cookie) }
-            .rethrowCancellation()
-            .onSuccess {
+        commentsLoading = true
+        commentsError = ""
+        coroutineScope {
+            val pagesRequest = async {
+                runCatching { BiliApi.pages(video.id, cookie) }.rethrowCancellation()
+            }
+            val commentsRequest = async {
+                runCatching { BiliApi.comments(video.id, cookie, force = commentsRefresh > 0) }.rethrowCancellation()
+            }
+            val favouriteRequest = if (cookie.isNotBlank()) async {
+                runCatching { BiliApi.isFavoured(video.id, cookie) }.rethrowCancellation()
+            } else null
+            // 分集、评论和收藏状态并行请求，评论不再等待分集解析完成。
+            pagesRequest.await().onSuccess {
                 pages = it
                 if (selectedPage > it.size && it.isNotEmpty()) selectedPage = 1
             }
-        
-        commentsLoading = true
-        commentsError = ""
-        runCatching { BiliApi.comments(video.id, cookie) }
-            .rethrowCancellation()
-            .onSuccess { comments = it }
-            .onFailure { commentsError = it.message ?: tr("评论暂时无法加载") }
-        commentsLoading = false
-        if (cookie.isNotBlank()) {
-            runCatching { BiliApi.isFavoured(video.id, cookie) }.rethrowCancellation()
-                .onSuccess { bookmarked = it }
+            commentsRequest.await()
+                .onSuccess { comments = it }
+                .onFailure { commentsError = it.message ?: tr("评论暂时无法加载") }
+            favouriteRequest?.await()?.onSuccess { bookmarked = it }
         }
+        commentsLoading = false
     }
     LaunchedEffect(showFavorites, cookie) {
         if (showFavorites) {
@@ -2641,6 +2627,7 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(controller, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var mediaKey = ""
             while (controller != null) {
                 controller.let { player ->
                     isPlaying = player.isPlaying
@@ -2649,8 +2636,16 @@ private fun AudioPlayerScreen(video: VideoItem, controller: MediaController?, on
                     hasMedia = player.currentMediaItem != null
                     val extra = player.mediaMetadata.extras
                     val page = extra?.getInt(AudioPlaybackService.EXTRA_PAGE, 1) ?: 1
-                    partTitle = "P$page · ${extra?.getString(AudioPlaybackService.EXTRA_PART_TITLE).orEmpty()}"
-                    locallyCached = DownloadStore.get(context).audioFile(extra?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty(), page) != null
+                    val bvid = extra?.getString(AudioPlaybackService.EXTRA_BVID).orEmpty()
+                    val key = "$bvid:$page"
+                    if (key != mediaKey) {
+                        mediaKey = key
+                        partTitle = "P$page · ${extra?.getString(AudioPlaybackService.EXTRA_PART_TITLE).orEmpty()}"
+                        // 缓存检查会访问文件系统，只在分集变化时执行，避免每 500 毫秒阻塞主线程。
+                        locallyCached = withContext(Dispatchers.IO) {
+                            DownloadStore.get(context).audioFile(bvid, page) != null
+                        }
+                    }
                     val deadline = player.sessionExtras.getLong(AudioPlaybackService.EXTRA_TIMER_DEADLINE, 0L)
                     timerMinutes = ((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 59_999L).div(60_000L).toInt()
                     playbackError = if (player.playerError != null) tr("音频播放失败，请返回视频重试") else ""
@@ -3088,11 +3083,28 @@ private open class StableWebViewClient(private val onFailure: (String) -> Unit =
 internal object BiliApi {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     private const val REFERER = "https://www.bilibili.com/"
+    private const val VIEW_CACHE_MS = 60_000L
+    private const val PAGES_CACHE_MS = 5 * 60_000L
+    private const val COMMENTS_CACHE_MS = 60_000L
+    private const val WBI_CACHE_MS = 10 * 60_000L
+    private const val CACHE_ENTRIES = 32
     private data class CachedView(val time: Long, val data: String)
+    private data class CachedPages(val time: Long, val pages: List<VideoPage>)
+    private data class CachedComments(val time: Long, val comments: List<VideoComment>)
+    private data class CachedWbi(val time: Long, val imgKey: String, val subKey: String)
     private val viewCache = linkedMapOf<String, CachedView>()
+    private val pagesCache = linkedMapOf<String, CachedPages>()
+    private val commentsCache = linkedMapOf<String, CachedComments>()
+    private val viewLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    @Volatile private var wbiCache: CachedWbi? = null
     @Volatile private var guestBuvid: String? = null
 
-    fun clearCache() = synchronized(viewCache) { viewCache.clear() }
+    fun clearCache() {
+        synchronized(viewCache) { viewCache.clear() }
+        synchronized(pagesCache) { pagesCache.clear() }
+        synchronized(commentsCache) { commentsCache.clear() }
+        wbiCache = null
+    }
 
     suspend fun category(bvid: String, cookie: String, fallback: String = ""): String = withContext(Dispatchers.IO) {
         val data = videoView(bvid, cookie).optJSONObject("data")
@@ -3100,17 +3112,28 @@ internal object BiliApi {
             .ifBlank { fallback.takeUnless { it in setOf("视频", "热门", "缓存", "") }.orEmpty() }
     }
 
+    private fun cachedView(key: String): JSONObject? = synchronized(viewCache) {
+        viewCache[key]?.takeIf { SystemClock.elapsedRealtime() - it.time < VIEW_CACHE_MS }?.let { JSONObject(it.data) }
+    }
+
     private fun videoView(bvid: String, cookie: String): JSONObject {
         val key = "$bvid\u0000$cookie"
-        synchronized(viewCache) {
-            viewCache[key]?.takeIf { SystemClock.elapsedRealtime() - it.time < 60_000L }?.let { return JSONObject(it.data) }
+        cachedView(key)?.let { return it }
+        // 详情页会同时请求分类和分集，合并同一视频的并发请求，避免重复访问接口。
+        val lock = viewLocks.getOrPut(key) { Any() }
+        try {
+            synchronized(lock) {
+                cachedView(key)?.let { return it }
+                val result = request("https://api.bilibili.com/x/web-interface/view?bvid=${URLEncoder.encode(bvid, "UTF-8")}", cookie)
+                synchronized(viewCache) {
+                    if (viewCache.size >= CACHE_ENTRIES) viewCache.remove(viewCache.keys.first())
+                    viewCache[key] = CachedView(SystemClock.elapsedRealtime(), result.toString())
+                }
+                return result
+            }
+        } finally {
+            viewLocks.remove(key, lock)
         }
-        val result = request("https://api.bilibili.com/x/web-interface/view?bvid=${URLEncoder.encode(bvid, "UTF-8")}", cookie)
-        synchronized(viewCache) {
-            if (viewCache.size >= 32) viewCache.remove(viewCache.keys.first())
-            viewCache[key] = CachedView(SystemClock.elapsedRealtime(), result.toString())
-        }
-        return result
     }
 
     suspend fun recommendations(cookie: String, page: Int = 1): List<VideoItem> = withContext(Dispatchers.IO) {
@@ -3118,13 +3141,21 @@ internal object BiliApi {
             ?: popular(cookie, page)
     }
 
-    private fun recommendFeed(cookie: String, page: Int): List<VideoItem> {
+    private fun wbiKeys(cookie: String): Pair<String, String> {
+        val now = SystemClock.elapsedRealtime()
+        wbiCache?.takeIf { now - it.time < WBI_CACHE_MS }?.let { return it.imgKey to it.subKey }
         val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie, allowLoggedOut = true)
-            .optJSONObject("data") ?: error(trOffMain("推荐信息暂时不可用"))
+            .optJSONObject("data") ?: error(trOffMain("WBI 信息暂时不可用"))
         val wbiImage = nav.optJSONObject("wbi_img") ?: error(trOffMain("WBI 信息不可用"))
         val imgKey = wbiImage.optString("img_url").substringAfterLast('/').substringBeforeLast('.')
         val subKey = wbiImage.optString("sub_url").substringAfterLast('/').substringBeforeLast('.')
         if (imgKey.isBlank() || subKey.isBlank()) error(trOffMain("WBI 密钥不可用"))
+        wbiCache = CachedWbi(now, imgKey, subKey)
+        return imgKey to subKey
+    }
+
+    private fun recommendFeed(cookie: String, page: Int): List<VideoItem> {
+        val (imgKey, subKey) = wbiKeys(cookie)
         val index = page.coerceAtLeast(1)
         val params = sortedMapOf(
             "web_location" to "1430654",
@@ -3268,12 +3299,7 @@ internal object BiliApi {
     }
 
     private fun requestAuthorVideosWbi(mid: Long, cookie: String, page: Int, keyword: String): JSONObject {
-        val nav = request("https://api.bilibili.com/x/web-interface/nav", cookie, allowLoggedOut = true)
-            .optJSONObject("data") ?: error(trOffMain("登录信息暂时不可用"))
-        val wbiImage = nav.optJSONObject("wbi_img") ?: error(trOffMain("WBI 信息不可用"))
-        val imgKey = wbiImage.optString("img_url").substringAfterLast('/').substringBeforeLast('.')
-        val subKey = wbiImage.optString("sub_url").substringAfterLast('/').substringBeforeLast('.')
-        if (imgKey.isBlank() || subKey.isBlank()) error(trOffMain("WBI 密钥不可用"))
+        val (imgKey, subKey) = wbiKeys(cookie)
         val params = mutableMapOf(
             "mid" to mid.toString(),
             "order" to "pubdate",
@@ -3436,47 +3462,69 @@ internal object BiliApi {
         FollowingFeedPage(videos, nextOffset)
     }
 
-    suspend fun comments(bvid: String, cookie: String): List<VideoComment> = withContext(Dispatchers.IO) {
-        val viewData = videoView(bvid, cookie)
-            .optJSONObject("data") ?: error(trOffMain("视频信息暂时不可用"))
-        val aid = viewData.optLong("aid", 0L)
-        if (aid == 0L) return@withContext emptyList()
-        val replies = request("https://api.bilibili.com/x/v2/reply?type=1&oid=$aid&pn=1&ps=20&sort=2", cookie)
-            .optJSONObject("data")?.optJSONArray("replies") ?: return@withContext emptyList()
-        buildList {
-            for (i in 0 until replies.length()) {
-                val item = replies.optJSONObject(i) ?: continue
-                val message = cleanHtml(item.optJSONObject("content")?.optString("message").orEmpty())
-                if (message.isBlank()) continue
-                add(VideoComment(
-                    text = message,
-                    author = item.optJSONObject("member")?.optString("uname", trOffMain("用户")) ?: trOffMain("用户"),
-                    likes = item.optIntFlexible("like")
-                ))
+    suspend fun comments(bvid: String, cookie: String, force: Boolean = false): List<VideoComment> {
+        val key = "$bvid\u0000$cookie"
+        if (!force) synchronized(commentsCache) {
+            commentsCache[key]?.takeIf { SystemClock.elapsedRealtime() - it.time < COMMENTS_CACHE_MS }?.let { return it.comments }
+        }
+        return withContext(Dispatchers.IO) {
+            val viewData = videoView(bvid, cookie)
+                .optJSONObject("data") ?: error(trOffMain("视频信息暂时不可用"))
+            val aid = viewData.optLong("aid", 0L)
+            if (aid == 0L) return@withContext emptyList()
+            val replies = request("https://api.bilibili.com/x/v2/reply?type=1&oid=$aid&pn=1&ps=20&sort=2", cookie)
+                .optJSONObject("data")?.optJSONArray("replies") ?: return@withContext emptyList()
+            val result = buildList {
+                for (i in 0 until replies.length()) {
+                    val item = replies.optJSONObject(i) ?: continue
+                    val message = cleanHtml(item.optJSONObject("content")?.optString("message").orEmpty())
+                    if (message.isBlank()) continue
+                    add(VideoComment(
+                        text = message,
+                        author = item.optJSONObject("member")?.optString("uname", trOffMain("用户")) ?: trOffMain("用户"),
+                        likes = item.optIntFlexible("like")
+                    ))
+                }
             }
+            synchronized(commentsCache) {
+                if (commentsCache.size >= CACHE_ENTRIES) commentsCache.remove(commentsCache.keys.first())
+                commentsCache[key] = CachedComments(SystemClock.elapsedRealtime(), result)
+            }
+            result
         }
     }
 
-    suspend fun pages(bvid: String, cookie: String): List<VideoPage> = withContext(Dispatchers.IO) {
-        val data = videoView(bvid, cookie)
-            .optJSONObject("data") ?: return@withContext emptyList()
-        val pageItems = data.optJSONArray("pages") ?: return@withContext emptyList()
-        val defaultDimension = data.optJSONObject("dimension")
-        buildList {
-            for (i in 0 until pageItems.length()) {
-                val item = pageItems.optJSONObject(i) ?: continue
-                val page = item.optInt("page", i + 1).coerceAtLeast(1)
-                val dimension = item.optJSONObject("dimension") ?: defaultDimension
-                add(VideoPage(
-                    page = page,
-                    title = cleanHtml(item.optString("part")).ifBlank { trOffMain("第%d集", page) },
-                    duration = formatDuration(item.optIntFlexible("duration")),
-                    cid = item.optLong("cid"),
-                    aspectRatio = dimension?.let {
-                        videoAspectRatio(it.optInt("width", 0), it.optInt("height", 0), it.optInt("rotate", 0))
-                    }
-                ))
+    suspend fun pages(bvid: String, cookie: String): List<VideoPage> {
+        val key = "$bvid\u0000$cookie"
+        synchronized(pagesCache) {
+            pagesCache[key]?.takeIf { SystemClock.elapsedRealtime() - it.time < PAGES_CACHE_MS }?.let { return it.pages }
+        }
+        return withContext(Dispatchers.IO) {
+            val data = videoView(bvid, cookie)
+                .optJSONObject("data") ?: return@withContext emptyList()
+            val pageItems = data.optJSONArray("pages") ?: return@withContext emptyList()
+            val defaultDimension = data.optJSONObject("dimension")
+            val result = buildList {
+                for (i in 0 until pageItems.length()) {
+                    val item = pageItems.optJSONObject(i) ?: continue
+                    val page = item.optInt("page", i + 1).coerceAtLeast(1)
+                    val dimension = item.optJSONObject("dimension") ?: defaultDimension
+                    add(VideoPage(
+                        page = page,
+                        title = cleanHtml(item.optString("part")).ifBlank { trOffMain("第%d集", page) },
+                        duration = formatDuration(item.optIntFlexible("duration")),
+                        cid = item.optLong("cid"),
+                        aspectRatio = dimension?.let {
+                            videoAspectRatio(it.optInt("width", 0), it.optInt("height", 0), it.optInt("rotate", 0))
+                        }
+                    ))
+                }
             }
+            if (result.isNotEmpty()) synchronized(pagesCache) {
+                if (pagesCache.size >= CACHE_ENTRIES) pagesCache.remove(pagesCache.keys.first())
+                pagesCache[key] = CachedPages(SystemClock.elapsedRealtime(), result)
+            }
+            result
         }
     }
 

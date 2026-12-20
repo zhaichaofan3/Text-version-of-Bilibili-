@@ -1,7 +1,7 @@
 # BiliText AI 交接说明
 
 > 给下一个接手本项目的 AI／协作者。先读这一份，再按需读 `README.md`（用户文档）和 `CHANGELOG.md`（最近改动与验证记录）。
-> 最后更新：2026-12-20，对应提交 `1d3e3e1`。
+> 最后更新：2026-12-20，对应提交 `089a075`。
 
 ## 1. 项目是什么
 
@@ -53,6 +53,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 | `AudioPlaybackService.kt` | Media3 `MediaSessionService` + ExoPlayer，通知栏／锁屏、定时、循环、区间、队列恢复 |
 | `AudioQueue.kt` | 音频条目、内部地址 `bilitext://audio/<bvid>/<page>`、队列计划与持久化 |
 | `AudioQueueUi.kt` | 播放列表面板、可拖动完整小窗、最小化圆球、`clampMiniPosition` |
+| `MiniPlayerOverlay.kt` | 悬浮小窗的拖动与位置状态：拖动只更新布局，松手后回调页面保存 |
 | `AudioRangeLoop.kt` / `AudioRepeatUi.kt` / `AudioSpeedButton.kt` | 区间循环规则、循环菜单、倍速菜单 |
 | `VideoBackgroundHandoff.kt` | 视频切出／息屏时自动转为后台音频 |
 | `PgcScreens.kt` | 影视首页、番剧／电影卡片、搜索、详情与选集 |
@@ -100,7 +101,8 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 - 启动流程：`AudioQueueStore.request()` 把队列写入 `filesDir/audio-request.json`（AtomicFile），Intent 只带 token；服务用 `takeRequest` 取队列。这样避免跨进程传递大对象。
 - 服务动作：`ACTION_PLAY`、`ACTION_APPEND`、`ACTION_STOP`、`ACTION_ARM/DISARM_HANDOFF`、`ACTION_SET_TIMER`、`ACTION_SET_REPEAT`、`ACTION_SET_RANGE`、`ACTION_CLEAR_RANGE`。
 - 手动关闭必须同时：`controller.stop() + clearMediaItems()`，并发送 `ACTION_STOP`（服务内部停止、清队列、停前台）。只发其中一个会出现“小窗关了但音频还在”或“音频停了但小窗还在”。
-- 小窗：`playingVideo != null` 且当前不在 `AUDIO_PLAYER` 时显示。位置和最小化状态提升在 `BiliTextApp`，用 `BoxWithConstraints` + `offset` + `detectDragGestures` 拖动，`clampMiniPosition` 限制在可视区域；`playInBackground`／`stopBackgroundAudio` 会重置最小化状态。
+- 小窗：`playingVideo != null` 且当前不在 `AUDIO_PLAYER` 时显示。`MiniPlayerOverlay` 自己持有像素位置，用 `Modifier.offset { }` 在布局阶段更新，松手后才把坐标回传给 `BiliTextApp`；因此拖动不会重组整页。`clampMiniPosition` 限制在可视区域；`playInBackground`／`stopBackgroundAudio` 会重置最小化状态。
+- 网络缓存：`BiliApi` 对视频详情缓存 60 秒、分集 5 分钟、评论 60 秒、WBI 密钥 10 分钟；同一视频的并发详情请求会用 `viewLocks` 合并。登录／退出调用 `clearCache()`。评论“重试”通过 `force = true` 绕过缓存。
 
 ### 登录
 
@@ -175,7 +177,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 - **搜索 412**：`BiliApi.search` 会被限流，错误会显示“网络请求失败（412）”。不是代码回归。
 - **官方播放器限制**：大会员、4K、地区限制由 B 站官方 iframe 决定，应用只做承载，不要尝试绕过。
 - **`MainActivity.kt` 很大**：编辑时用唯一上下文定位，避免大范围替换；新增功能优先放独立文件。
-- **小窗坐标是像素**：`miniX`／`miniY` 用 `rememberSaveable` 保存像素值；旋转或尺寸变化由 `clampMiniPosition` 重新限制。根页面底部额外预留 78dp，其他页面 12dp，避免压住底部导航。
+- **小窗坐标是像素**：拖动时坐标由 `MiniPlayerOverlay` 本地持有，松手才写回 `BiliTextApp` 的 `miniX`／`miniY`（`rememberSaveable`）；旋转或尺寸变化由 `clampMiniPosition` 重新限制。根页面底部额外预留 78dp，其他页面 12dp，避免压住底部导航。
 - **拖动与点击**：`detectDragGestures` 只在拖动时消费事件，卡片内按钮的点击仍可用；改动小窗时不要在主卡片上包一层拦截所有事件的 `clickable`。
 - **音频服务与小窗不同步**：关闭／续播要同时处理 MediaController 和服务 Intent，见第 4 节。
 - **JDK**：Android Studio JBR（Java 25）会让 Gradle 8.7 失败；始终用 JDK 17。
@@ -183,7 +185,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 
 ## 10. 当前状态与接续方式
 
-- 最新提交：`1d3e3e1 Add drag and minimize support to background mini player`，工作区干净，本地与远端一致。
+- 最新提交：`089a075 Improve loading performance and cache API responses`，工作区干净，本地与远端一致。
 - 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）。
 - 详细功能与操作说明见 `README.md`；每轮改动、验证方式和实测结论见 `CHANGELOG.md` 顶部。
 - 接到新需求时的固定流程：读相关文件与 README 对应章节 → 实现 → 补纯逻辑测试 → `tools/verify.ps1` → 模拟器实测并截图确认 → 更新 README／CHANGELOG → 复制 APK 到 `dist/` → 提交推送并核对远端。
