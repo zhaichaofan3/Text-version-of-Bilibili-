@@ -421,6 +421,7 @@ private fun BiliTextApp(
     var launcherIcon by remember { mutableStateOf(loadLauncherIconStyle(context)) }
     var homeDisplayOptions by remember { mutableStateOf(loadHomeDisplayOptions(context)) }
     var defaultQuality by rememberSaveable { mutableStateOf(loadDefaultQuality(context)) }
+    var showPgcTab by rememberSaveable { mutableStateOf(loadShowPgcTab(context)) }
     var recommendVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var recommendLoading by remember { mutableStateOf(false) }
     var recommendError by remember { mutableStateOf("") }
@@ -475,6 +476,7 @@ private fun BiliTextApp(
         if (leavingAudio) keepAudioOnBack = true
     }
     fun navigateRoot(target: Screen) {
+        if (target == Screen.PGC_HOME && !showPgcTab) return
         navigation.entries.filter { it.screen != Screen.SEARCH && it.screen != Screen.PROFILE && it.screen != Screen.PGC_HOME }
             .forEach { stateHolder.removeState(it.key) }
         navigation = navigation.root(target)
@@ -838,6 +840,9 @@ private fun BiliTextApp(
             if (screen == Screen.PGC_PLAYER) controller?.pause()
         }
     }
+    LaunchedEffect(showPgcTab, screen) {
+        if (!showPgcTab && screen == Screen.PGC_HOME) navigateRoot(Screen.SEARCH)
+    }
     BackHandler(enabled = navigation.entries.size > 1 || screen == Screen.PROFILE || screen == Screen.PGC_HOME) { back() }
     fun completeLogin(newCookie: String) {
         profileJob?.cancel()
@@ -1076,6 +1081,10 @@ private fun BiliTextApp(
                     defaultQuality = qn
                     saveDefaultQuality(context, qn)
                 },
+                showPgcTab = showPgcTab, onShowPgcTabChanged = { show ->
+                    showPgcTab = show
+                    saveShowPgcTab(context, show)
+                },
                 continueVideoInBackground = continueVideoInBackground, onBack = ::back,
                 onContinueVideoInBackgroundChanged = {
                     continueVideoInBackground = it
@@ -1157,6 +1166,7 @@ private fun BiliTextApp(
                 onOpenDownloads = { navigation = navigation.push(Screen.DOWNLOADS) },
                 onOpenFollowings = { navigation = navigation.push(Screen.FOLLOWINGS) },
                 onOpenHistory = { navigation = navigation.push(Screen.HISTORY) },
+                showPgcTab = showPgcTab,
                 pgcType = pgcType, pgcItems = pgcItems, pgcLoading = pgcLoading, pgcError = pgcError,
                 pgcHasMore = pgcHasMore, pgcText = pgcText, pgcSubmittedQuery = pgcSubmittedQuery,
                 onPgcTextChanged = { pgcText = it },
@@ -1239,6 +1249,7 @@ private fun AppScaffold(
     onOpenDownloads: () -> Unit,
     onOpenFollowings: () -> Unit,
     onOpenHistory: () -> Unit,
+    showPgcTab: Boolean,
     pgcType: Int,
     pgcItems: List<PgcItem>,
     pgcLoading: Boolean,
@@ -1257,7 +1268,7 @@ private fun AppScaffold(
     Scaffold(
         containerColor = Canvas,
         bottomBar = {
-            BottomNav(selected = selected, onNavigate = onNavigate)
+            BottomNav(selected = selected, showPgcTab = showPgcTab, onNavigate = onNavigate)
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
@@ -1800,6 +1811,8 @@ private fun SettingsScreen(
     onAutoBackgroundAudioChanged: (Boolean) -> Unit,
     defaultQuality: Int,
     onDefaultQualityChanged: (Int) -> Unit,
+    showPgcTab: Boolean,
+    onShowPgcTabChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
     onContinueVideoInBackgroundChanged: (Boolean) -> Unit
 ) {
@@ -1854,6 +1867,20 @@ private fun SettingsScreen(
                             modifier = Modifier.weight(1f))
                         RadioButton(selected = appLanguage == option, onClick = null)
                     }
+                }
+            }
+            item {
+                Spacer(Modifier.height(20.dp))
+                Divider(color = Line)
+                Spacer(Modifier.height(22.dp))
+                Text(tr("底部导航"), color = Signal, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("显示影视页"), color = Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(tr("在底部导航显示番剧和电影入口。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Switch(checked = showPgcTab, onCheckedChange = onShowPgcTabChanged)
                 }
             }
             item {
@@ -1940,11 +1967,13 @@ private fun ProfileAction(title: String, subtitle: String, icon: androidx.compos
 }
 
 @Composable
-private fun BottomNav(selected: Screen, onNavigate: (Screen) -> Unit) {
+private fun BottomNav(selected: Screen, showPgcTab: Boolean, onNavigate: (Screen) -> Unit) {
     Surface(color = Canvas, tonalElevation = 0.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(68.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             NavItem(tr("搜索"), Icons.Default.Search, selected == Screen.SEARCH) { onNavigate(Screen.SEARCH) }
-            NavItem(tr("影视"), Icons.Default.Movie, selected == Screen.PGC_HOME) { onNavigate(Screen.PGC_HOME) }
+            if (showPgcTab) {
+                NavItem(tr("影视"), Icons.Default.Movie, selected == Screen.PGC_HOME) { onNavigate(Screen.PGC_HOME) }
+            }
             NavItem(tr("个人"), Icons.Default.Person, selected == Screen.PROFILE) { onNavigate(Screen.PROFILE) }
         }
     }
@@ -3807,6 +3836,15 @@ private fun loadContinueVideoInBackground(context: Context): Boolean =
 
 private fun loadDefaultQuality(context: Context): Int =
     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getInt("default_player_quality", 0)
+
+internal fun loadShowPgcTab(context: Context): Boolean =
+    context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).getBoolean("show_pgc_tab", true)
+
+private fun saveShowPgcTab(context: Context, show: Boolean) {
+    context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit()
+        .putBoolean("show_pgc_tab", show)
+        .apply()
+}
 
 private fun saveDefaultQuality(context: Context, quality: Int) {
     context.getSharedPreferences("bili_text", Context.MODE_PRIVATE).edit()
