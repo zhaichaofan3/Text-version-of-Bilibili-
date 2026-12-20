@@ -1122,6 +1122,7 @@ private fun BiliTextApp(
                 },
                 onLoadMore = { loadFollowings(followingPage + 1) },
                 onRetry = { loadFollowings(if (followingUps.isEmpty()) 1 else followingPage + 1) })
+            Screen.SHORTCUT_MANAGER -> ShortcutManagerRoute(cookie = cookie, onBack = ::back)
             Screen.SETTINGS -> SettingsScreen(
                 theme = theme, onThemeChanged = onThemeChanged,
                 homeDisplayOptions = homeDisplayOptions, onHomeDisplayOptionsChanged = {
@@ -1130,6 +1131,7 @@ private fun BiliTextApp(
                 },
                 recommendationUpsCount = recommendationUps.size,
                 onOpenRecommendationUps = { navigation = navigation.push(Screen.RECOMMEND_SELECTION) },
+                onOpenShortcutManager = { navigation = navigation.push(Screen.SHORTCUT_MANAGER) },
                 launcherIcon = launcherIcon,
                 onLauncherIconChanged = { option ->
                     if (option != launcherIcon) {
@@ -1312,6 +1314,8 @@ private fun BiliTextApp(
         avatarUrl = authorFace,
         selected = shortcutIconStyle,
         saving = shortcutSaving,
+        title = tr("桌面快捷方式"),
+        confirmLabel = tr("添加"),
         onSelect = { shortcutIconStyle = it },
         onDismiss = { if (!shortcutSaving) shortcutDialogVisible = false },
         onConfirm = {
@@ -1937,6 +1941,7 @@ private fun SettingsScreen(
     onHomeDisplayOptionsChanged: (HomeDisplayOptions) -> Unit,
     recommendationUpsCount: Int,
     onOpenRecommendationUps: () -> Unit,
+    onOpenShortcutManager: () -> Unit,
     launcherIcon: LauncherIconStyle,
     onLauncherIconChanged: (LauncherIconStyle) -> Unit,
     continueVideoInBackground: Boolean,
@@ -2021,6 +2026,18 @@ private fun SettingsScreen(
                 Divider(color = Line)
                 Spacer(Modifier.height(22.dp))
                 LauncherIconSettings(launcherIcon, onLauncherIconChanged)
+                Spacer(Modifier.height(18.dp))
+                Text(tr("UP 主桌面图标"), color = Signal, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(6.dp))
+                Text(tr("查看已添加到桌面的 UP 主，并更换快捷方式图标。"),
+                    color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth()
+                    .clickable(onClick = onOpenShortcutManager)
+                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("管理桌面图标"), color = Ink, style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f))
+                    Text(tr("管理"), color = Signal, style = MaterialTheme.typography.labelLarge)
+                }
             }
             item {
                 Spacer(Modifier.height(20.dp))

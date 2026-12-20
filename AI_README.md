@@ -63,6 +63,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 | `DownloadStore.kt` / `MediaDownloadWorker.kt` / `DownloadScreens.kt` | 下载索引、WorkManager 合成 MP4/M4A、缓存页与另存为 |
 | `LoginWebScreen.kt` / `LoginPolicy.kt` / `LoginSessionValidator.kt` | 官方网页登录、跳转策略、会话校验 |
 | `AuthorShortcut.kt` / `AuthorShortcutUi.kt` | UP 主桌面快捷方式：图标样式、头像裁切、固定与更新、图标选择框 |
+| `ShortcutManagerScreen.kt` | 设置中的桌面图标管理页，以及独立的 `ShortcutManagerRoute` 状态与更新逻辑 |
 | `res/drawable/shortcut_icon_*.xml` | 六种内置快捷方式图标（播放／星星／爱心／闪电／书签／音乐） |
 | `AppTheme.kt` / `AppLanguage.kt` / `LauncherIcon.kt` / `HomeDisplayOptions.kt` | 主题、语言、桌面图标、首屏显示选项 |
 | `EnglishStrings*.kt` | 中文到英文的文案映射，按模块拆分后汇总到 `EnglishStrings.kt` |
@@ -178,7 +179,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 
 - **搜索 412**：`BiliApi.search` 会被限流，错误会显示“网络请求失败（412）”。不是代码回归。
 - **官方播放器限制**：大会员、4K、地区限制由 B 站官方 iframe 决定，应用只做承载，不要尝试绕过。
-- **`MainActivity.kt` 很大**：编辑时用唯一上下文定位，避免大范围替换；新增功能优先放独立文件。
+- **`MainActivity.kt` 很大**：编辑时用唯一上下文定位，避免大范围替换；新增功能优先放独立文件。`BiliTextApp` 已经接近方法体上限，新增较多状态和对话框时要拆成独立的 `@Composable` 路由函数，否则可能在运行时触发 `VerifyError: Verifier rejected class MainActivityKt`（编译仍会通过）。
 - **小窗坐标是像素**：拖动时坐标由 `MiniPlayerOverlay` 本地持有，松手才写回 `BiliTextApp` 的 `miniX`／`miniY`（`rememberSaveable`）；旋转或尺寸变化由 `clampMiniPosition` 重新限制。根页面底部额外预留 78dp，其他页面 12dp，避免压住底部导航。
 - **拖动与点击**：`detectDragGestures` 只在拖动时消费事件，卡片内按钮的点击仍可用；改动小窗时不要在主卡片上包一层拦截所有事件的 `clickable`。
 - **音频服务与小窗不同步**：关闭／续播要同时处理 MediaController 和服务 Intent，见第 4 节。
@@ -188,7 +189,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 ## 10. 当前状态与接续方式
 
 - 最新提交用 `git log -1 --oneline` 查看；当前工作区干净，本地与远端一致。
-- 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）／UP 主桌面快捷方式（可选内置图标或头像）。
+- 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）／UP 主桌面快捷方式（可选内置图标或头像，设置中可统一管理）。
 - 详细功能与操作说明见 `README.md`；每轮改动、验证方式和实测结论见 `CHANGELOG.md` 顶部。
 - 接到新需求时的固定流程：读相关文件与 README 对应章节 → 实现 → 补纯逻辑测试 → `tools/verify.ps1` → 模拟器实测并截图确认 → 更新 README／CHANGELOG → 复制 APK 到 `dist/` → 提交推送并核对远端。
 - 可选的技术改进（未被要求，不要主动做）：拆分过大的 `MainActivity.kt`、增加 Compose UI 测试、为搜索 412 增加更友好的重试／提示。

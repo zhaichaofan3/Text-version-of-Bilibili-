@@ -40,6 +40,8 @@ internal fun AuthorShortcutDialog(
     avatarUrl: String,
     selected: ShortcutIconStyle,
     saving: Boolean,
+    title: String = "桌面快捷方式",
+    confirmLabel: String = "添加",
     onSelect: (ShortcutIconStyle) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
@@ -47,7 +49,7 @@ internal fun AuthorShortcutDialog(
     val avatarAvailable = avatarUrl.isNotBlank()
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(tr("桌面快捷方式")) },
+        title = { Text(title) },
         text = {
             Column {
                 Text(
@@ -130,7 +132,7 @@ internal fun AuthorShortcutDialog(
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = !saving) {
                 if (saving) CircularProgressIndicator(Modifier.size(16.dp), color = Signal, strokeWidth = 2.dp)
-                else Text(tr("添加"))
+                else Text(confirmLabel)
             }
         },
         dismissButton = {
