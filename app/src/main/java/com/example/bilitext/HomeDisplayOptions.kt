@@ -88,7 +88,7 @@ internal fun HomeDisplaySettings(
             enabled = !options.recommend) { onChanged(options.copy(usage = it).normalized()) }
         HomeDisplaySwitch(tr("常看分类"), tr("按实际观看时长排序的视频分类"), options.categories,
             enabled = !options.recommend) { onChanged(options.copy(categories = it).normalized()) }
-        HomeDisplaySwitch(tr("稍后再看预览"), tr("展示全部视频，可向下滚动查看"), options.watchLater,
+        HomeDisplaySwitch(tr("稍后再看预览"), tr("每次展示 4 个，点“下一批”继续；长按可移出"), options.watchLater,
             enabled = !options.recommend) { onChanged(options.copy(watchLater = it).normalized()) }
         if (options.recommend) {
             Spacer(Modifier.height(10.dp))

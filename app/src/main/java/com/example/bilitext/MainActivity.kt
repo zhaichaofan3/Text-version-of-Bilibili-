@@ -3696,6 +3696,17 @@ internal object BiliApi {
         buildList { for (i in 0 until items.length()) mediaToVideo(items.optJSONObject(i))?.let(::add) }
     }
 
+    /** 把视频移出稍后再看：先按 bvid 查询 aid，再调用删除接口。 */
+    suspend fun removeWatchLater(cookie: String, video: VideoItem) = withContext(Dispatchers.IO) {
+        val csrf = cookie.split(';').map { it.trim() }.firstOrNull { it.startsWith("bili_jct=") }
+            ?.substringAfter('=').orEmpty()
+        check(csrf.isNotBlank()) { trOffMain("登录已失效，请重新登录") }
+        val aid = videoView(video.id, cookie).optJSONObject("data")?.optLong("aid", 0L)?.takeIf { it > 0L }
+            ?: error(trOffMain("无法获取视频信息"))
+        val body = "aid=$aid&csrf=${URLEncoder.encode(csrf, "UTF-8")}"
+        request("https://api.bilibili.com/x/v2/history/toview/del", cookie, postBody = body)
+    }
+
     /** 读取账号观看历史；max/viewAt 为上一页返回的 cursor，第一页传 0。 */
     suspend fun history(cookie: String, max: Long = 0L, viewAt: Long = 0L): HistoryPage = withContext(Dispatchers.IO) {
         val data = request(

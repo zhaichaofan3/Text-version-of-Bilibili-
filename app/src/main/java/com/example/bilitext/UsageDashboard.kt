@@ -1,8 +1,11 @@
 package com.example.bilitext
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,17 +27,25 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
+private const val WATCH_LATER_BATCH = 4
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenVideo: (VideoItem) -> Unit, onOpenWatchLater: () -> Unit, onLogin: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val statistics by remember { UsageStatsStore.get(context) }.stats.collectAsState()
     var videos by remember(cookie) { mutableStateOf(emptyList<VideoItem>()) }
     var loading by remember(cookie) { mutableStateOf(false) }
     var error by remember(cookie) { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
+    var visibleCount by rememberSaveable { mutableStateOf(WATCH_LATER_BATCH) }
+    var pendingRemove by remember { mutableStateOf<VideoItem?>(null) }
+    var removing by remember { mutableStateOf(false) }
     var periodName by rememberSaveable { mutableStateOf(UsagePeriod.WEEK.name) }
     var chartAudio by rememberSaveable { mutableStateOf(false) }
     val period = runCatching { UsagePeriod.valueOf(periodName) }.getOrDefault(UsagePeriod.WEEK)
@@ -47,7 +58,10 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
         if (cookie.isBlank() || !options.watchLater) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             loading = true; error = ""
-            try { videos = BiliApi.watchLater(cookie) }
+            try {
+                videos = BiliApi.watchLater(cookie)
+                visibleCount = WATCH_LATER_BATCH
+            }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = tr("稍后再看暂时无法加载") }
             finally { loading = false }
@@ -146,29 +160,73 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                     TextButton(onClick = { refresh++ }) { Text(tr("重试")) }
                 } }
                 videos.isEmpty() -> item { Text(tr("暂时没有稍后再看视频"), color = Muted) }
-                else -> itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
-                    val withCover = options.covers && video.cover.isNotBlank()
-                    Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenVideo(video) }) {
-                        Row(Modifier.padding(if (withCover) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (withCover) {
-                                VideoCover(video.cover, Modifier.width(96.dp).aspectRatio(16f / 9f))
-                                Spacer(Modifier.width(10.dp))
-                            } else {
-                                Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
+                else -> {
+                    itemsIndexed(videos.take(visibleCount), key = { _, video -> video.id }) { index, video ->
+                        val withCover = options.covers && video.cover.isNotBlank()
+                        Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().combinedClickable(
+                                onClick = { onOpenVideo(video) },
+                                onLongClick = { pendingRemove = video }
+                            )) {
+                            Row(Modifier.padding(if (withCover) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (withCover) {
+                                    VideoCover(video.cover, Modifier.width(96.dp).aspectRatio(16f / 9f))
+                                    Spacer(Modifier.width(10.dp))
+                                } else {
+                                    Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(video.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text(video.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(6.dp))
-                                Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
                         }
+                    }
+                    if (visibleCount < videos.size) item(key = "watch_later_more") {
+                        TextButton(onClick = { visibleCount += WATCH_LATER_BATCH }, modifier = Modifier.fillMaxWidth()) {
+                            Text(tr("下一批 · 还有 %d 个", videos.size - visibleCount))
+                        }
+                    }
+                    item(key = "watch_later_hint") {
+                        Text(tr("长按视频可移出稍后再看。"), color = Dim,
+                            style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
         }
+    }
+    pendingRemove?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!removing) pendingRemove = null },
+            title = { Text(tr("移出稍后再看？")) },
+            text = { Text(tr("将《%s》从稍后再看中移除。", target.title)) },
+            confirmButton = {
+                TextButton(enabled = !removing, onClick = {
+                    removing = true
+                    scope.launch {
+                        try {
+                            BiliApi.removeWatchLater(cookie, target)
+                            videos = videos.filterNot { it.id == target.id }
+                            Toast.makeText(context, tr("已移出稍后再看"), Toast.LENGTH_SHORT).show()
+                            pendingRemove = null
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            Toast.makeText(context, failure.message ?: tr("移出稍后再看失败，请重试"),
+                                Toast.LENGTH_SHORT).show()
+                        } finally {
+                            removing = false
+                        }
+                    }
+                }) { Text(if (removing) tr("正在移出…") else tr("移出")) }
+            },
+            dismissButton = {
+                TextButton(enabled = !removing, onClick = { pendingRemove = null }) { Text(tr("取消")) }
+            }
+        )
     }
 }
 
