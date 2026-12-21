@@ -12,4 +12,21 @@ class BackgroundAudioPolicyTest {
         assertFalse(BackgroundAudioPolicy.shouldConvert(true, true, true, 3000, false))
         assertFalse(BackgroundAudioPolicy.shouldConvert(true, true, true, 400, true))
     }
+
+    @Test fun usesRecentCachedPlaybackWhenWebViewWasPausedBySystem() {
+        assertTrue(BackgroundAudioPolicy.shouldUseCachedPlayback(false, 900, false))
+        assertFalse(BackgroundAudioPolicy.shouldUseCachedPlayback(true, 900, false))
+        assertFalse(BackgroundAudioPolicy.shouldUseCachedPlayback(false, 3000, false))
+        assertFalse(BackgroundAudioPolicy.shouldUseCachedPlayback(false, -1, false))
+        assertFalse(BackgroundAudioPolicy.shouldUseCachedPlayback(false, 900, true))
+    }
+
+    @Test fun convertsOnlyImmediatelyPausedVideo() {
+        assertTrue(BackgroundAudioPolicy.shouldConvertSystemPause(true, true, 300, false))
+        assertFalse(BackgroundAudioPolicy.shouldConvertSystemPause(false, true, 300, false))
+        assertFalse(BackgroundAudioPolicy.shouldConvertSystemPause(true, false, 300, false))
+        assertFalse(BackgroundAudioPolicy.shouldConvertSystemPause(true, true, 1800, false))
+        assertFalse(BackgroundAudioPolicy.shouldConvertSystemPause(true, true, -1, false))
+        assertFalse(BackgroundAudioPolicy.shouldConvertSystemPause(true, true, 300, true))
+    }
 }

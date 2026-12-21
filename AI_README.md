@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 ```
 
 - `tools/verify.ps1` 会为含中文的路径临时 `subst` 到 `Z:` 再运行，结束后删除盘符，因此报错路径会显示 `Z:\...`，属于正常现象。
-- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 96 项）。
+- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 103 项）。
 - APK：`app/build/outputs/apk/debug/app-debug.apk`；本地副本 `dist/BiliText-debug.apk`（不入库）。
 - CI：`.github/workflows/android.yml`，Ubuntu + JDK 17，执行 `assembleDebug + lintDebug + testDebugUnitTest`。
 
@@ -105,6 +105,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 - 服务动作：`ACTION_PLAY`、`ACTION_APPEND`、`ACTION_STOP`、`ACTION_ARM/DISARM_HANDOFF`、`ACTION_SET_TIMER`、`ACTION_SET_REPEAT`、`ACTION_SET_RANGE`、`ACTION_CLEAR_RANGE`。
 - 手动关闭必须同时：`controller.stop() + clearMediaItems()`，并发送 `ACTION_STOP`（服务内部停止、清队列、停前台）。只发其中一个会出现“小窗关了但音频还在”或“音频停了但小窗还在”。
 - 小窗：`playingVideo != null` 且当前不在 `AUDIO_PLAYER` 时显示。`MiniPlayerOverlay` 自己持有像素位置，用 `Modifier.offset { }` 在布局阶段更新，松手后才把坐标回传给 `BiliTextApp`；因此拖动不会重组整页。`clampMiniPosition` 限制在可视区域；`playInBackground`／`stopBackgroundAudio` 会重置最小化状态。
+- 息屏切后台：`MainActivity` 注册 `ACTION_SCREEN_OFF`，在 Activity 暂停前主动触发 `VideoBackgroundHandoff`；它每秒采样一次播放状态，WebView 被系统挂起时用最近 2.5 秒的缓存兜底，并通过暂停时长（≤1.2 秒）区分系统暂停与手动暂停。
 - 网络缓存：`BiliApi` 对视频详情缓存 60 秒、分集 5 分钟、评论 60 秒、WBI 密钥 10 分钟；同一视频的并发详情请求会用 `viewLocks` 合并。登录／退出调用 `clearCache()`。评论“重试”通过 `force = true` 绕过缓存。
 
 ### 登录
@@ -147,7 +148,7 @@ $env:JAVA_HOME="C:\Program Files\JetBrains\IntelliJ IDEA 2024.1.7\jbr"
 powershell -ExecutionPolicy Bypass -File tools\verify.ps1
 ```
 
-预期：构建成功、Lint 0 错误、96 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
+预期：构建成功、Lint 0 错误、103 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
 
 ### 本地模拟器
 
@@ -183,6 +184,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 - **小窗坐标是像素**：拖动时坐标由 `MiniPlayerOverlay` 本地持有，松手才写回 `BiliTextApp` 的 `miniX`／`miniY`（`rememberSaveable`）；旋转或尺寸变化由 `clampMiniPosition` 重新限制。根页面底部额外预留 78dp，其他页面 12dp，避免压住底部导航。
 - **拖动与点击**：`detectDragGestures` 只在拖动时消费事件，卡片内按钮的点击仍可用；改动小窗时不要在主卡片上包一层拦截所有事件的 `clickable`。
 - **音频服务与小窗不同步**：关闭／续播要同时处理 MediaController 和服务 Intent，见第 4 节。
+- **WebView 息屏**：不要只依赖 `Activity.onPause` 触发后台音频，系统可能先把 WebView 暂停；`ACTION_SCREEN_OFF` 广播和最近播放缓存不要删，否则息屏时会被判定为“未播放”而直接停下。
 - **JDK**：Android Studio JBR（Java 25）会让 Gradle 8.7 失败；始终用 JDK 17。
 - **非 ASCII 路径**：`verify.ps1` 用 `subst Z:` 规避 Gradle 测试 worker 的中文路径问题；脱离脚本直接跑测试可能失败。
 

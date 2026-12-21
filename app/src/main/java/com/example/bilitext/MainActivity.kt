@@ -226,6 +226,11 @@ class MainActivity : ComponentActivity() {
     internal var onVideoBackground: (() -> Unit)? = null
     internal var shortcutAuthor by mutableStateOf<AuthorShortcut?>(null)
     internal var pendingLauncherIcon: LauncherIconStyle? = null
+    private val screenOffReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) onVideoBackground?.invoke()
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -261,6 +266,11 @@ class MainActivity : ComponentActivity() {
         Thread { applyLauncherIcon(appContext, pending) }.start()
     }
 
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         initAppLanguage(this)
@@ -273,6 +283,13 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
+        // 息屏广播通常早于 Activity.onPause，先触发一次转换，避免 WebView 先被系统暂停。
+        ContextCompat.registerReceiver(
+            this,
+            screenOffReceiver,
+            android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         if (savedInstanceState == null) shortcutAuthor = readAuthorShortcut(intent)
         setContent {
             var theme by remember { mutableStateOf(loadAppTheme(this)) }
