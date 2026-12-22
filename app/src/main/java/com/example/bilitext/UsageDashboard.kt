@@ -35,7 +35,7 @@ private const val WATCH_LATER_BATCH = 4
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenVideo: (VideoItem) -> Unit, onOpenWatchLater: () -> Unit, onLogin: () -> Unit) {
+internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenVideo: (VideoItem) -> Unit, onOpenWatchLater: () -> Unit, onLogin: () -> Unit, onAppendAudio: (VideoItem) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val statistics by remember { UsageStatsStore.get(context) }.stats.collectAsState()
@@ -44,8 +44,10 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
     var error by remember(cookie) { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
     var visibleCount by rememberSaveable { mutableStateOf(WATCH_LATER_BATCH) }
-    var pendingRemove by remember { mutableStateOf<VideoItem?>(null) }
-    var removing by remember { mutableStateOf(false) }
+    var pins by remember { mutableStateOf(HomePinStore.load(context)) }
+    var actionTarget by remember { mutableStateOf<VideoItem?>(null) }
+    var actionFavourite by remember { mutableStateOf<Boolean?>(null) }
+    var actionBusy by remember { mutableStateOf(false) }
     var periodName by rememberSaveable { mutableStateOf(UsagePeriod.WEEK.name) }
     var chartAudio by rememberSaveable { mutableStateOf(false) }
     val period = runCatching { UsagePeriod.valueOf(periodName) }.getOrDefault(UsagePeriod.WEEK)
@@ -68,6 +70,83 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
             awaitCancellation()
         }
     }
+
+    fun openActions(video: VideoItem) {
+        actionTarget = video
+        actionFavourite = null
+        if (cookie.isNotBlank()) {
+            scope.launch {
+                runCatching { BiliApi.isFavoured(video.id, cookie) }
+                    .onSuccess { if (actionTarget?.id == video.id) actionFavourite = it }
+                    .onFailure { if (actionTarget?.id == video.id) actionFavourite = false }
+            }
+        }
+    }
+
+    fun finishAction(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        actionBusy = false
+        actionTarget = null
+    }
+
+    fun toggleWatchLater(video: VideoItem) {
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            try {
+                if (videos.any { it.id == video.id }) {
+                    BiliApi.removeWatchLater(cookie, video)
+                    videos = videos.filterNot { it.id == video.id }
+                    finishAction(tr("已移出稍后再看"))
+                } else {
+                    BiliApi.addWatchLater(cookie, video)
+                    videos = listOf(video) + videos.filterNot { it.id == video.id }
+                    finishAction(tr("已加入稍后再看"))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                actionBusy = false
+                Toast.makeText(context, failure.message ?: tr("稍后再看操作失败，请重试"),
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun togglePin(video: VideoItem) {
+        val nowPinned = pins.none { it.id == video.id }
+        pins = toggleHomePin(pins, video)
+        HomePinStore.save(context, pins)
+        Toast.makeText(context, if (nowPinned) tr("已放到首页") else tr("已从首页移除"),
+            Toast.LENGTH_SHORT).show()
+        actionTarget = null
+    }
+
+    fun toggleFavourite(video: VideoItem) {
+        if (actionBusy) return
+        actionBusy = true
+        val removing = actionFavourite == true
+        scope.launch {
+            try {
+                if (removing) {
+                    BiliApi.removeFavorite(cookie, video)
+                    actionFavourite = false
+                    finishAction(tr("已移出收藏"))
+                } else {
+                    val folder = BiliApi.addFavorite(cookie, video)
+                    actionFavourite = true
+                    finishAction(tr("已加入收藏夹《%s》", folder))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                actionBusy = false
+                Toast.makeText(context, failure.message ?: tr("收藏操作失败，请重试"),
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (options.usage || options.categories) item(key = "overview") {
             Text(tr("你的使用概览"), color = Ink, style = MaterialTheme.typography.titleLarge)
@@ -142,6 +221,20 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                     color = Dim, style = MaterialTheme.typography.labelMedium)
             }
         }
+        if (options.pinned && pins.isNotEmpty()) {
+            item(key = "pins_title") {
+                Column {
+                    Text(tr("放到首页"), color = Ink, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(4.dp))
+                    Text(tr("长按视频可使用更多操作。"), color = Dim,
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            itemsIndexed(pins, key = { _, video -> "pin_${video.id}" }) { index, video ->
+                DashboardVideoRow(index, video, options.covers,
+                    onClick = { onOpenVideo(video) }, onLongClick = { openActions(video) })
+            }
+        }
         if (options.watchLater) {
             item(key = "watch_later_title") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -162,28 +255,8 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                 videos.isEmpty() -> item { Text(tr("暂时没有稍后再看视频"), color = Muted) }
                 else -> {
                     itemsIndexed(videos.take(visibleCount), key = { _, video -> video.id }) { index, video ->
-                        val withCover = options.covers && video.cover.isNotBlank()
-                        Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().combinedClickable(
-                                onClick = { onOpenVideo(video) },
-                                onLongClick = { pendingRemove = video }
-                            )) {
-                            Row(Modifier.padding(if (withCover) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (withCover) {
-                                    VideoCover(video.cover, Modifier.width(96.dp).aspectRatio(16f / 9f))
-                                    Spacer(Modifier.width(10.dp))
-                                } else {
-                                    Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Text(video.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+                        DashboardVideoRow(index, video, options.covers,
+                            onClick = { onOpenVideo(video) }, onLongClick = { openActions(video) })
                     }
                     if (visibleCount < videos.size) item(key = "watch_later_more") {
                         TextButton(onClick = { visibleCount += WATCH_LATER_BATCH }, modifier = Modifier.fillMaxWidth()) {
@@ -191,42 +264,57 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                         }
                     }
                     item(key = "watch_later_hint") {
-                        Text(tr("长按视频可移出稍后再看。"), color = Dim,
+                        Text(tr("长按视频可使用更多操作。"), color = Dim,
                             style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
         }
     }
-    pendingRemove?.let { target ->
-        AlertDialog(
-            onDismissRequest = { if (!removing) pendingRemove = null },
-            title = { Text(tr("移出稍后再看？")) },
-            text = { Text(tr("将《%s》从稍后再看中移除。", target.title)) },
-            confirmButton = {
-                TextButton(enabled = !removing, onClick = {
-                    removing = true
-                    scope.launch {
-                        try {
-                            BiliApi.removeWatchLater(cookie, target)
-                            videos = videos.filterNot { it.id == target.id }
-                            Toast.makeText(context, tr("已移出稍后再看"), Toast.LENGTH_SHORT).show()
-                            pendingRemove = null
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            Toast.makeText(context, failure.message ?: tr("移出稍后再看失败，请重试"),
-                                Toast.LENGTH_SHORT).show()
-                        } finally {
-                            removing = false
-                        }
-                    }
-                }) { Text(if (removing) tr("正在移出…") else tr("移出")) }
-            },
-            dismissButton = {
-                TextButton(enabled = !removing, onClick = { pendingRemove = null }) { Text(tr("取消")) }
-            }
+    actionTarget?.let { target ->
+        VideoActionDialog(
+            video = target,
+            inWatchLater = videos.any { it.id == target.id },
+            pinned = pins.any { it.id == target.id },
+            favourite = actionFavourite,
+            busy = actionBusy,
+            canUseAccount = cookie.isNotBlank(),
+            onToggleWatchLater = { toggleWatchLater(target) },
+            onAppendAudio = { actionTarget = null; onAppendAudio(target) },
+            onTogglePin = { togglePin(target) },
+            onToggleFavourite = { toggleFavourite(target) },
+            onDismiss = { if (!actionBusy) actionTarget = null }
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DashboardVideoRow(
+    index: Int,
+    video: VideoItem,
+    showCover: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val withCover = showCover && video.cover.isNotBlank()
+    Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Row(Modifier.padding(if (withCover) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (withCover) {
+                VideoCover(video.cover, Modifier.width(96.dp).aspectRatio(16f / 9f))
+                Spacer(Modifier.width(10.dp))
+            } else {
+                Text("${index + 1}", color = Dim, modifier = Modifier.width(26.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(video.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                Text(video.author, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 

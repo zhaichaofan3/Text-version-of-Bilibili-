@@ -54,7 +54,7 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "点击后打开原视频" to "Opens the original video",
     "定时关闭" to "Sleep timer",
     "返回" to "Back",
-    "分别选择要显示的内容。开启推荐视频会关闭使用统计、常看分类和稍后再看预览。" to "Choose what to show. Enabling recommendations hides usage, top categories and Watch Later.",
+    "分别选择要显示的内容。开启推荐视频会关闭使用统计、常看分类、稍后再看和放到首页的预览。" to "Choose what to show. Enabling recommendations hides usage, top categories, Watch Later and pinned videos.",
     "分集 · %d 集" to "Parts · %d",
     "粉丝" to "Fans",
     "该 UP 主已在桌面" to "This creator is already on your home screen",

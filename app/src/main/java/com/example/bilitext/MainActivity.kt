@@ -1238,6 +1238,16 @@ private fun BiliTextApp(
                 onNavigate = ::navigateRoot,
                 onSearch = ::search, onLoadMore = { search(submittedQuery, searchPage + 1) },
                 onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
+                onAppendAudio = { video ->
+                    val requestCookie = cookie
+                    scope.launch {
+                        runCatching { BiliApi.pages(video.id, requestCookie) }.rethrowCancellation()
+                            .onSuccess { appendToBackgroundQueue(video, 1, it) }
+                            .onFailure {
+                                Toast.makeText(context, tr("加入播放列表失败"), Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                },
                 videos = videos, searchText = searchText, onSearchTextChanged = { searchText = it; if (it.isBlank()) search("") },
                 submittedQuery = submittedQuery, dashboardCookie = cookie, homeDisplayOptions = homeDisplayOptions,
                 recommendVideos = recommendVideos, recommendLoading = recommendLoading, recommendError = recommendError,
@@ -1378,6 +1388,7 @@ private fun AppScaffold(
     onSearch: (String) -> Unit,
     onLoadMore: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
+    onAppendAudio: (VideoItem) -> Unit,
     videos: List<VideoItem>,
     searchText: String,
     onSearchTextChanged: (String) -> Unit,
@@ -1437,6 +1448,7 @@ private fun AppScaffold(
                     onSearch = onSearch,
                     onLoadMore = onLoadMore,
                     onOpenVideo = onOpenVideo,
+                    onAppendAudio = onAppendAudio,
                     videos = videos,
                     isLoading = isLoading,
                     isLoadingMore = isLoadingMore,
@@ -1588,6 +1600,7 @@ private fun SearchScreen(
     onSearch: (String) -> Unit,
     onLoadMore: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
+    onAppendAudio: (VideoItem) -> Unit,
     videos: List<VideoItem>,
     isLoading: Boolean,
     isLoadingMore: Boolean,
@@ -1633,7 +1646,7 @@ private fun SearchScreen(
                     onRefresh = onRefreshRecommendations, onOpenVideo = onOpenVideo
                 )
             } else {
-                UsageDashboard(dashboardCookie, homeDisplayOptions, onOpenVideo, onOpenWatchLater, onLogin)
+                UsageDashboard(dashboardCookie, homeDisplayOptions, onOpenVideo, onOpenWatchLater, onLogin, onAppendAudio)
             }
         } else if (isLoading) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3705,6 +3718,31 @@ internal object BiliApi {
             ?: error(trOffMain("无法获取视频信息"))
         val body = "aid=$aid&csrf=${URLEncoder.encode(csrf, "UTF-8")}"
         request("https://api.bilibili.com/x/v2/history/toview/del", cookie, postBody = body)
+    }
+
+    /** 把视频加入稍后再看。 */
+    suspend fun addWatchLater(cookie: String, video: VideoItem) = withContext(Dispatchers.IO) {
+        val csrf = cookie.split(';').map { it.trim() }.firstOrNull { it.startsWith("bili_jct=") }
+            ?.substringAfter('=').orEmpty()
+        check(csrf.isNotBlank()) { trOffMain("登录已失效，请重新登录") }
+        val aid = videoView(video.id, cookie).optJSONObject("data")?.optLong("aid", 0L)?.takeIf { it > 0L }
+            ?: error(trOffMain("无法获取视频信息"))
+        val body = "aid=$aid&csrf=${URLEncoder.encode(csrf, "UTF-8")}"
+        request("https://api.bilibili.com/x/v2/history/toview/add", cookie, postBody = body)
+    }
+
+    /** 加入默认收藏夹（第一个）；已收藏在其他收藏夹时保留原选择。返回收藏夹名称。 */
+    suspend fun addFavorite(cookie: String, video: VideoItem): String = withContext(Dispatchers.IO) {
+        val selection = favoriteSelection(video.id, cookie)
+        val folder = selection.folders.firstOrNull() ?: error(trOffMain("暂无收藏夹"))
+        val selected = selection.folders.filter { it.selected }.map { it.id }.toSet() + folder.id
+        updateFavorites(selection, selected, cookie)
+        folder.title
+    }
+
+    /** 把视频移出所有收藏夹。 */
+    suspend fun removeFavorite(cookie: String, video: VideoItem) = withContext(Dispatchers.IO) {
+        updateFavorites(favoriteSelection(video.id, cookie), emptySet(), cookie)
     }
 
     /** 读取账号观看历史；max/viewAt 为上一页返回的 cursor，第一页传 0。 */

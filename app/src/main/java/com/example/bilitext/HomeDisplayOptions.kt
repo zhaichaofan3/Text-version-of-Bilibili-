@@ -32,11 +32,12 @@ internal data class HomeDisplayOptions(
     val watchLater: Boolean = true,
     val recommend: Boolean = false,
     val covers: Boolean = false,
-    val recommendSource: String = RecommendationSource.ALL
+    val recommendSource: String = RecommendationSource.ALL,
+    val pinned: Boolean = true
 ) {
-    /** 推荐视频与使用概览互斥，开启推荐时关闭统计、分类和稍后再看预览。 */
+    /** 推荐视频与使用概览互斥，开启推荐时关闭统计、分类、稍后再看和放到首页的预览。 */
     fun normalized(): HomeDisplayOptions =
-        if (recommend) copy(usage = false, categories = false, watchLater = false) else this
+        if (recommend) copy(usage = false, categories = false, watchLater = false, pinned = false) else this
 }
 
 internal fun loadHomeDisplayOptions(context: Context): HomeDisplayOptions {
@@ -47,7 +48,8 @@ internal fun loadHomeDisplayOptions(context: Context): HomeDisplayOptions {
         watchLater = prefs.getBoolean("home_watch_later", true),
         recommend = prefs.getBoolean("home_recommend", false),
         covers = prefs.getBoolean("show_covers", false),
-        recommendSource = RecommendationSource.normalize(prefs.getString("recommend_source", null))
+        recommendSource = RecommendationSource.normalize(prefs.getString("recommend_source", null)),
+        pinned = prefs.getBoolean("home_pinned", true)
     ).normalized()
 }
 
@@ -56,6 +58,7 @@ internal fun saveHomeDisplayOptions(context: Context, options: HomeDisplayOption
     context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
         .putBoolean("home_usage", saved.usage).putBoolean("home_categories", saved.categories)
         .putBoolean("home_watch_later", saved.watchLater).putBoolean("home_recommend", saved.recommend)
+        .putBoolean("home_pinned", saved.pinned)
         .putBoolean("show_covers", saved.covers).putString("recommend_source", saved.recommendSource).apply()
 }
 
@@ -78,7 +81,7 @@ internal fun HomeDisplaySettings(
         Spacer(Modifier.height(22.dp))
         Text(tr("首屏显示"), color = Signal, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
-        Text(tr("分别选择要显示的内容。开启推荐视频会关闭使用统计、常看分类和稍后再看预览。"),
+        Text(tr("分别选择要显示的内容。开启推荐视频会关闭使用统计、常看分类、稍后再看和放到首页的预览。"),
             color = Muted, style = MaterialTheme.typography.bodyMedium)
         HomeDisplaySwitch(tr("推荐视频"), tr("首页展示推荐视频，可随时换一批；开启后会关闭下面三项。"),
             options.recommend) {
@@ -90,6 +93,8 @@ internal fun HomeDisplaySettings(
             enabled = !options.recommend) { onChanged(options.copy(categories = it).normalized()) }
         HomeDisplaySwitch(tr("稍后再看预览"), tr("每次展示 4 个，点“下一批”继续；长按可移出"), options.watchLater,
             enabled = !options.recommend) { onChanged(options.copy(watchLater = it).normalized()) }
+        HomeDisplaySwitch(tr("放到首页的视频"), tr("长按视频即可放到首页，最多 20 个"), options.pinned,
+            enabled = !options.recommend) { onChanged(options.copy(pinned = it).normalized()) }
         if (options.recommend) {
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = Line)
