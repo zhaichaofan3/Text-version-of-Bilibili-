@@ -120,7 +120,7 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "普通视频播放" to "Video playback",
     "普通视频进入后台时保持视频和声音播放；关闭后进入后台会暂停。" to "Keep regular videos playing in the background; when off, they pause.",
     "前进十秒" to "Forward 10 seconds",
-    "切出应用或息屏时，接续当前分集、进度和倍速转为后台音频；手动暂停的视频不自动播放。" to "When you leave the app or turn off the screen, continue audio in the background with the current part, position and speed. Manually paused videos stay paused.",
+    "切出应用或息屏时立即接续声音，只在后台播声音，不进入后台播放界面；返回应用会自动回到视频。需要选集、区间等请点详情页的“后台听视频”。" to "Leaving the app or turning off the screen continues audio immediately in the background only, without opening the audio player. Returning to the app goes back to the video. Tap “Background audio” on the video page for parts and range loop.",
     "切换后整个应用界面立即使用所选语言。" to "The entire interface switches immediately.",
     "清空搜索，返回概览" to "Clear search and return to overview",
     "请先登录再收藏" to "Log in to add favorites",

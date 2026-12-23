@@ -83,7 +83,9 @@ class AudioPlaybackService : MediaSessionService() {
             val cached = DownloadStore.get(this).audioFile(bvid, page)
             val uri = if (cached != null) Uri.fromFile(cached) else {
                 val cookie = getSharedPreferences("bili_text", MODE_PRIVATE).getString("cookie", "").orEmpty()
-                Uri.parse(runBlocking { BiliApi.audioUrl(bvid, cookie, page) })
+                val url = AudioUrlCache.get(bvid, page)
+                    ?: runBlocking { BiliApi.audioUrl(bvid, cookie, page) }.also { AudioUrlCache.put(bvid, page, it) }
+                Uri.parse(url)
             }
             spec.withUri(uri)
         }

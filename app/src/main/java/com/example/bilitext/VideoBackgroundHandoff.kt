@@ -33,6 +33,15 @@ internal object BackgroundAudioPolicy {
         enabled && hasSelectedPage && !alreadyConverted && pausedForMs in 0..1200L
 }
 
+/** 自动转为后台声音是轻量会话：不进入后台播放界面，返回应用时把进度交还视频。 */
+internal object LightAudioPolicy {
+    fun shouldShowMiniPlayer(hasAudio: Boolean, onAudioScreen: Boolean, lightHandoff: Boolean): Boolean =
+        hasAudio && !onAudioScreen && !lightHandoff
+
+    fun shouldRestoreVideo(hasLightHandoff: Boolean, isResumed: Boolean, onDetail: Boolean): Boolean =
+        hasLightHandoff && isResumed && onDetail
+}
+
 private const val SNAPSHOT_SCRIPT = """(function(){var v=document.querySelector('video');
     if(!v)return null;
     if(!v.__biliTextHooked){v.__biliTextHooked=true;

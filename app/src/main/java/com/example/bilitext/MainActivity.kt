@@ -147,6 +147,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -462,6 +463,7 @@ private fun BiliTextApp(
     var miniY by rememberSaveable { mutableStateOf(-1f) }
     var audioResume by rememberSaveable { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
     var keepAudioOnBack by remember { mutableStateOf(false) }
+    var lightHandoff by remember { mutableStateOf(false) }
     var shortcutDialogVisible by remember { mutableStateOf(false) }
     var shortcutIconStyle by remember { mutableStateOf(ShortcutIconStyle.DEFAULT) }
     var shortcutSaving by remember { mutableStateOf(false) }
@@ -526,6 +528,22 @@ private fun BiliTextApp(
         audioStatus = ""
         miniMinimized = false
     }
+    LightHandoffRestoreEffect(
+        active = lightHandoff,
+        controller = controller,
+        lastPage = lastAudioPage,
+        lastPosition = lastAudioPosition,
+        onRestore = { page, position ->
+            val target = navigation.current
+            if (target.screen == Screen.DETAIL && target.video?.id == playingVideo?.id) {
+                audioResume = HashMap(audioResume).apply { put(target.key, page to position) }
+            }
+        },
+        onStop = {
+            stopBackgroundAudio()
+            lightHandoff = false
+        }
+    )
     fun continueVideoPlayback() {
         val video = playingVideo ?: navigation.current.video ?: return
         val metadata = controller?.mediaMetadata
@@ -1004,19 +1022,21 @@ private fun BiliTextApp(
         selectedFeedPage = 0
         navigateRoot(Screen.PROFILE)
     }
-    fun playInBackground(video: VideoItem, page: Int, positionMs: Long, rate: Float) {
+    fun playInBackground(video: VideoItem, page: Int, positionMs: Long, rate: Float, pages: List<VideoPage>? = null) {
         if (isAudioLoading) return
         isAudioLoading = true
         audioStatus = ""
         miniMinimized = false
+        lightHandoff = false
         val origin = navigation.current.key
         val requestCookie = cookie
         audioJob = scope.launch {
             runCatching {
                 val cached = DownloadStore.get(context).cachedPages(video.id)
-                val pages = runCatching { BiliApi.pages(video.id, requestCookie) }.rethrowCancellation()
-                    .getOrElse { if (cached.isNotEmpty()) cached else throw it }
-                AudioQueuePlan.fromPages(video, pages, page).copy(position = positionMs, rate = rate)
+                val resolved = pages?.takeIf { it.isNotEmpty() }
+                    ?: runCatching { BiliApi.pages(video.id, requestCookie) }.rethrowCancellation()
+                        .getOrElse { if (cached.isNotEmpty()) cached else throw it }
+                AudioQueuePlan.fromPages(video, resolved, page).copy(position = positionMs, rate = rate)
             }.rethrowCancellation()
                 .onSuccess { queue ->
                     if (navigation.current.key == origin && cookie == requestCookie) {
@@ -1203,14 +1223,15 @@ private fun BiliTextApp(
                     audioResume = audioResume[navigation.current.key],
                     startPage = navigation.current.startPage,
                     startPositionMs = navigation.current.startPositionMs,
-                    onPlayInBackground = { page, position, rate -> playInBackground(video, page, position, rate) },
+                    onPlayInBackground = { page, position, rate, pageItems -> playInBackground(video, page, position, rate, pageItems) },
                     autoBackgroundAudio = autoBackgroundAudio,
-                    onAutoPlayInBackground = { page, position, rate, pages ->
+                    onAutoPlayInBackground = { page, position, rate, pageItems ->
                         runCatching {
-                            val queue = AudioQueuePlan.fromPages(video, pages, page).copy(position = position, rate = rate)
+                            val queue = AudioQueuePlan.fromPages(video, pageItems, page).copy(position = position, rate = rate)
                             startBackgroundPlayback(context, queue)
                             lastAudioPage = page; lastAudioPosition = position; lastAudioRate = rate
-                            navigation = navigation.push(Screen.AUDIO_PLAYER, video)
+                            // 自动转换只接续声音，不进入后台播放界面；返回应用时交还视频。
+                            lightHandoff = true
                         }.onFailure { audioStatus = tr("自动转为听视频失败，可手动点击后台听视频重试") }.isSuccess
                     },
                     onOpenAuthor = { navigation = navigation.push(Screen.AUTHOR_VIDEOS, video) },
@@ -1292,7 +1313,8 @@ private fun BiliTextApp(
         }
     }
         val miniVideo = playingVideo
-        if (miniVideo != null && screen != Screen.AUDIO_PLAYER) {
+        val showMiniPlayer = LightAudioPolicy.shouldShowMiniPlayer(miniVideo != null, screen == Screen.AUDIO_PLAYER, lightHandoff)
+        if (showMiniPlayer && miniVideo != null) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val density = LocalDensity.current
                 val navBottomPx = with(density) {
@@ -2096,7 +2118,7 @@ private fun SettingsScreen(
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(tr("退到后台自动听视频"), color = Ink, style = MaterialTheme.typography.titleMedium)
-                        Text(tr("切出应用或息屏时，接续当前分集、进度和倍速转为后台音频；手动暂停的视频不自动播放。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("切出应用或息屏时立即接续声音，只在后台播声音，不进入后台播放界面；返回应用会自动回到视频。需要选集、区间等请点详情页的“后台听视频”。"), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     Switch(checked = autoBackgroundAudio, onCheckedChange = onAutoBackgroundAudioChanged)
                 }
@@ -2173,7 +2195,7 @@ private fun DetailScreen(
     video: VideoItem,
     cookie: String,
     onBack: () -> Unit,
-    onPlayInBackground: (Int, Long, Float) -> Unit,
+    onPlayInBackground: (Int, Long, Float, List<VideoPage>) -> Unit,
     autoBackgroundAudio: Boolean,
     onAutoPlayInBackground: (Int, Long, Float, List<VideoPage>) -> Boolean,
     audioResume: Pair<Int, Long>?,
@@ -2223,7 +2245,24 @@ private fun DetailScreen(
             .onSuccess { UsageStatsStore.get(context).registerCategory(video.id, it) }
     }
     LaunchedEffect(audioResume) {
-        audioResume?.let { selectedPage = it.first; resumePosition = it.second; autoplay = true }
+        audioResume?.let { (page, position) ->
+            if (page != selectedPage) {
+                selectedPage = page; resumePosition = position; autoplay = true
+            } else if (position > 0L) {
+                resumePosition = position
+                autoplay = true
+                playerView?.takeUnless { (it as? SafeWebView)?.released == true }?.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');if(v){try{v.currentTime=${position / 1000.0}}catch(e){};v.play().catch(function(){})}})()",
+                    null
+                )
+            }
+        }
+    }
+    LaunchedEffect(video.id, selectedPage, pages.isNotEmpty(), cookie) {
+        // 视频播放期间预取音频地址，切到后台或手动进入后台听视频时可直接起播。
+        if (pages.isEmpty()) return@LaunchedEffect
+        runCatching { BiliApi.audioUrl(video.id, cookie, selectedPage) }.rethrowCancellation()
+            .onSuccess { AudioUrlCache.put(video.id, selectedPage, it) }
     }
     LaunchedEffect(video.id, selectedPage) {
         saveLastVideoPage(context, video.id, selectedPage)
@@ -2360,7 +2399,7 @@ private fun DetailScreen(
                     Button(
                         onClick = { readPlayerPosition(playerView, resumePosition) { position ->
                             resumePosition = position
-                            onPlayInBackground(selectedPage, position, playbackRate)
+                            onPlayInBackground(selectedPage, position, playbackRate, pages)
                         } },
                         enabled = !isAudioLoading,
                         modifier = Modifier.fillMaxWidth(),
@@ -2908,9 +2947,11 @@ private fun OfficialVideoPlayer(
 ) {
     val portrait = isPortraitAspect(aspectRatio)
     val playerHeight = if (portrait) 420.dp else 232.dp
-    val playerUrl = remember(video.id, episodeId, episodeCid, pageNumber, quality, autoplay) {
+    // autoplay 只决定首次加载或切换分集时的播放参数；之后由 JS 控制，避免切到后台时重建页面。
+    val initialAutoplay = remember(video.id, episodeId, episodeCid, pageNumber) { autoplay }
+    val playerUrl = remember(video.id, episodeId, episodeCid, pageNumber, quality) {
         val qualityParam = if (quality > 0) "&quality=$quality" else ""
-        val common = "$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=${if (autoplay) 1 else 0}"
+        val common = "$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=${if (initialAutoplay) 1 else 0}"
         if (episodeId > 0L) {
             "https://player.bilibili.com/player.html?ep_id=$episodeId&cid=$episodeCid$common"
         } else {

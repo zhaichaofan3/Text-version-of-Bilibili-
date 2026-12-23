@@ -29,4 +29,18 @@ class BackgroundAudioPolicyTest {
         assertFalse(BackgroundAudioPolicy.shouldConvertSystemPause(true, true, -1, false))
         assertFalse(BackgroundAudioPolicy.shouldConvertSystemPause(true, true, 300, true))
     }
+
+    @Test fun lightHandoffHidesMiniPlayer() {
+        assertTrue(LightAudioPolicy.shouldShowMiniPlayer(true, false, false))
+        assertFalse(LightAudioPolicy.shouldShowMiniPlayer(false, false, false))
+        assertFalse(LightAudioPolicy.shouldShowMiniPlayer(true, true, false))
+        assertFalse(LightAudioPolicy.shouldShowMiniPlayer(true, false, true))
+    }
+
+    @Test fun restoresVideoOnlyForLightHandoffOnDetailWhenResumed() {
+        assertTrue(LightAudioPolicy.shouldRestoreVideo(true, true, true))
+        assertFalse(LightAudioPolicy.shouldRestoreVideo(false, true, true))
+        assertFalse(LightAudioPolicy.shouldRestoreVideo(true, false, true))
+        assertFalse(LightAudioPolicy.shouldRestoreVideo(true, true, false))
+    }
 }

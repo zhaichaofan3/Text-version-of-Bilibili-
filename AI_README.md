@@ -1,7 +1,7 @@
 ﻿# BiliText AI 交接说明
 
 > 给下一个接手本项目的 AI／协作者。先读这一份，再按需读 `README.md`（用户文档）和 `CHANGELOG.md`（最近改动与验证记录）。
-> 最后更新：2026-12-22。
+> 最后更新：2026-12-23。
 
 ## 1. 项目是什么
 
@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 ```
 
 - `tools/verify.ps1` 会为含中文的路径临时 `subst` 到 `Z:` 再运行，结束后删除盘符，因此报错路径会显示 `Z:\...`，属于正常现象。
-- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 113 项）。
+- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 115 项）。
 - APK：`app/build/outputs/apk/debug/app-debug.apk`；本地副本 `dist/BiliText-debug.apk`（不入库）。
 - CI：`.github/workflows/android.yml`，Ubuntu + JDK 17，执行 `assembleDebug + lintDebug + testDebugUnitTest`。
 
@@ -51,6 +51,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 | `MainActivity.kt`（约 3840 行） | 单 Activity、全部页面与全局状态、WebView 播放器、`BiliApi`、偏好读写辅助 |
 | `AppNavigation.kt` | `Screen` 枚举、`VideoItem`、`NavigationEntry`、页面栈 `AppNavigation`（Serializable） |
 | `AudioPlaybackService.kt` | Media3 `MediaSessionService` + ExoPlayer，通知栏／锁屏、定时、循环、区间、队列恢复 |
+| `AudioUrlCache.kt` / `LightHandoffRestore.kt` | 音频地址内存预取（30 分钟）与轻量后台声音回前台时交还视频进度 |
 | `AudioQueue.kt` | 音频条目、内部地址 `bilitext://audio/<bvid>/<page>`、队列计划与持久化 |
 | `AudioQueueUi.kt` | 播放列表面板、可拖动完整小窗、最小化圆球、`clampMiniPosition` |
 | `MiniPlayerOverlay.kt` | 悬浮小窗的拖动与位置状态：拖动只更新布局，松手后回调页面保存 |
@@ -101,11 +102,13 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 ### 后台音频
 
 - 队列条目地址是内部 scheme `bilitext://audio/<bvid>/<page>`，不含真实 CDN 地址。
-- `AudioPlaybackService` 用 `ResolvingDataSource` 解析：优先 `DownloadStore` 缓存文件，否则调用 `BiliApi.audioUrl`；请求头带 `Referer`／`Origin` 和非浏览器 UA。
+- `AudioPlaybackService` 用 `ResolvingDataSource` 解析：优先 `DownloadStore` 缓存文件，其次 `AudioUrlCache` 的内存预取，最后调用 `BiliApi.audioUrl`；请求头带 `Referer`／`Origin` 和非浏览器 UA。
+- 自动切出与手动“后台听视频”区分：自动切出只启动声音并把 `lightHandoff` 设为 true，不跳转 `AUDIO_PLAYER`、不显示小窗；返回前台由 `LightHandoffRestoreEffect` 把进度写入 `audioResume` 并停止音频。手动按钮才进入完整后台播放页（选集、队列、区间、定时）。
+- 详情页在播放期间调用 `BiliApi.audioUrl` 预取当前分集地址到 `AudioUrlCache`（30 分钟），避免切出瞬间等待接口；手动按钮复用已加载分集，省去分集请求。
 - 启动流程：`AudioQueueStore.request()` 把队列写入 `filesDir/audio-request.json`（AtomicFile），Intent 只带 token；服务用 `takeRequest` 取队列。这样避免跨进程传递大对象。
 - 服务动作：`ACTION_PLAY`、`ACTION_APPEND`、`ACTION_STOP`、`ACTION_ARM/DISARM_HANDOFF`、`ACTION_SET_TIMER`、`ACTION_SET_REPEAT`、`ACTION_SET_RANGE`、`ACTION_CLEAR_RANGE`。
 - 手动关闭必须同时：`controller.stop() + clearMediaItems()`，并发送 `ACTION_STOP`（服务内部停止、清队列、停前台）。只发其中一个会出现“小窗关了但音频还在”或“音频停了但小窗还在”。
-- 小窗：`playingVideo != null` 且当前不在 `AUDIO_PLAYER` 时显示。`MiniPlayerOverlay` 自己持有像素位置，用 `Modifier.offset { }` 在布局阶段更新，松手后才把坐标回传给 `BiliTextApp`；因此拖动不会重组整页。`clampMiniPosition` 限制在可视区域；`playInBackground`／`stopBackgroundAudio` 会重置最小化状态。
+- 小窗：`LightAudioPolicy.shouldShowMiniPlayer` 决定是否显示（有音频、不在 `AUDIO_PLAYER`、且不是轻量自动会话）。`MiniPlayerOverlay` 自己持有像素位置，用 `Modifier.offset { }` 在布局阶段更新，松手后才把坐标回传给 `BiliTextApp`；因此拖动不会重组整页。`clampMiniPosition` 限制在可视区域；`playInBackground`／`stopBackgroundAudio` 会重置最小化状态。
 - 息屏切后台：`MainActivity` 注册 `ACTION_SCREEN_OFF`，在 Activity 暂停前主动触发 `VideoBackgroundHandoff`；它每秒采样一次播放状态，WebView 被系统挂起时用最近 2.5 秒的缓存兜底，并通过暂停时长（≤1.2 秒）区分系统暂停与手动暂停。
 - 网络缓存：`BiliApi` 对视频详情缓存 60 秒、分集 5 分钟、评论 60 秒、WBI 密钥 10 分钟；同一视频的并发详情请求会用 `viewLocks` 合并。登录／退出调用 `clearCache()`。评论“重试”通过 `force = true` 绕过缓存。
 
@@ -150,7 +153,7 @@ $env:JAVA_HOME="C:\Program Files\JetBrains\IntelliJ IDEA 2024.1.7\jbr"
 powershell -ExecutionPolicy Bypass -File tools\verify.ps1
 ```
 
-预期：构建成功、Lint 0 错误、113 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
+预期：构建成功、Lint 0 错误、115 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
 
 ### 本地模拟器
 
@@ -197,4 +200,5 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 - 详细功能与操作说明见 `README.md`；每轮改动、验证方式和实测结论见 `CHANGELOG.md` 顶部。
 - 接到新需求时的固定流程：读相关文件与 README 对应章节 → 实现 → 补纯逻辑测试 → `tools/verify.ps1` → 模拟器实测并截图确认 → 更新 README／CHANGELOG → 复制 APK 到 `dist/` → 提交推送并核对远端。
 - 可选的技术改进（未被要求，不要主动做）：拆分过大的 `MainActivity.kt`、增加 Compose UI 测试、为搜索 412 增加更友好的重试／提示。
+
 
