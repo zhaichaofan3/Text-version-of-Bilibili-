@@ -1242,6 +1242,7 @@ private fun BiliTextApp(
                 })
             Screen.PGC_PLAYER -> PgcPlayerScreen(
                 seasonTitle = navigation.current.pgcTitle,
+                seasonId = navigation.current.pgcSeasonId,
                 episodeId = navigation.current.pgcEpisodeId,
                 episodeCid = navigation.current.pgcCid,
                 episodeTitle = navigation.current.pgcEpisodeTitle,
@@ -2544,6 +2545,7 @@ private fun DetailScreen(
 @Composable
 private fun PgcPlayerScreen(
     seasonTitle: String,
+    seasonId: Long,
     episodeId: Long,
     episodeCid: Long,
     episodeTitle: String,
@@ -2590,6 +2592,7 @@ private fun PgcPlayerScreen(
                         danmakuOpacity = danmakuOpacity,
                         episodeId = episodeId,
                         episodeCid = episodeCid,
+                        episodeSeasonId = seasonId,
                         onPlayerReady = {}
                     )
                     Spacer(Modifier.height(10.dp))
@@ -2971,17 +2974,18 @@ private fun OfficialVideoPlayer(
     aspectRatio: Float? = null,
     episodeId: Long = 0L,
     episodeCid: Long = 0L,
+    episodeSeasonId: Long = 0L,
     onPlayerReady: (WebView?) -> Unit
 ) {
     val portrait = isPortraitAspect(aspectRatio)
     val playerHeight = if (portrait) 420.dp else 232.dp
     // autoplay 只决定首次加载或切换分集时的播放参数；之后由 JS 控制，避免切到后台时重建页面。
     val initialAutoplay = remember(video.id, episodeId, episodeCid, pageNumber) { autoplay }
-    val playerUrl = remember(video.id, episodeId, episodeCid, pageNumber, quality) {
+    val playerUrl = remember(video.id, episodeId, episodeCid, episodeSeasonId, pageNumber, quality) {
         val qualityParam = if (quality > 0) "&quality=$quality" else ""
         val common = "$qualityParam&high_quality=1&danmaku=${if (danmakuEnabled) 1 else 0}&autoplay=${if (initialAutoplay) 1 else 0}"
         if (episodeId > 0L) {
-            "https://player.bilibili.com/player.html?ep_id=$episodeId&cid=$episodeCid$common"
+            pgcPlayerUrl(episodeId, episodeCid, episodeSeasonId, common)
         } else {
             "https://player.bilibili.com/player.html?bvid=${URLEncoder.encode(video.id, "UTF-8")}&page=$pageNumber&p=$pageNumber$common"
         }

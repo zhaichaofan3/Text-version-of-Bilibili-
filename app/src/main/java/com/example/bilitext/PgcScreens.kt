@@ -89,6 +89,11 @@ internal data class PgcEpisode(
 internal fun pgcEpisodeLabel(episode: PgcEpisode): String =
     if (episode.longTitle.isBlank()) episode.title else "${episode.title} · ${episode.longTitle}"
 
+internal fun pgcPlayerUrl(episodeId: Long, episodeCid: Long, seasonId: Long, common: String): String {
+    val season = if (seasonId > 0L) "&seasonId=$seasonId" else ""
+    return "https://player.bilibili.com/player.html?episodeId=$episodeId&cid=$episodeCid$season$common"
+}
+
 internal fun pgcShareText(title: String, seasonId: Long, episodeId: Long = 0L): String {
     val url = if (episodeId > 0L) "https://www.bilibili.com/bangumi/play/ep$episodeId"
     else "https://www.bilibili.com/bangumi/play/ss$seasonId"

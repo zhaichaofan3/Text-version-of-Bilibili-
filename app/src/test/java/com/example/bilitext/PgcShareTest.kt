@@ -14,6 +14,21 @@ class PgcShareTest {
             pgcShareText("第1话 · 出发", 348190L, 7515928L))
     }
 
+    @Test fun playerUrlUsesEpisodeIdNotEpId() {
+        val url = pgcPlayerUrl(746940L, 859428722L, 43349L, "&autoplay=1")
+        assertEquals(
+            "https://player.bilibili.com/player.html?episodeId=746940&cid=859428722&seasonId=43349&autoplay=1",
+            url
+        )
+    }
+
+    @Test fun playerUrlOmitsMissingSeason() {
+        assertEquals(
+            "https://player.bilibili.com/player.html?episodeId=746940&cid=859428722",
+            pgcPlayerUrl(746940L, 859428722L, 0L, ""),
+        )
+    }
+
     @Test fun episodeLabelCombinesTitleAndLongTitle() {
         val episode = PgcEpisode(7515928L, 1L, "第1话", "出发", "24:00", "", "会员")
         assertEquals("第1话 · 出发", pgcEpisodeLabel(episode))

@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 ```
 
 - `tools/verify.ps1` 会为含中文的路径临时 `subst` 到 `Z:` 再运行，结束后删除盘符，因此报错路径会显示 `Z:\...`，属于正常现象。
-- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 117 项）。
+- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 119 项）。
 - APK：`app/build/outputs/apk/debug/app-debug.apk`；本地副本 `dist/BiliText-debug.apk`（不入库）。
 - CI：`.github/workflows/android.yml`，Ubuntu + JDK 17，执行 `assembleDebug + lintDebug + testDebugUnitTest`。
 
@@ -154,7 +154,7 @@ $env:JAVA_HOME="C:\Program Files\JetBrains\IntelliJ IDEA 2024.1.7\jbr"
 powershell -ExecutionPolicy Bypass -File tools\verify.ps1
 ```
 
-预期：构建成功、Lint 0 错误、117 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
+预期：构建成功、Lint 0 错误、119 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
 
 ### 本地模拟器
 
@@ -186,6 +186,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 
 - **搜索 412**：`BiliApi.search` 会被限流，错误会显示“网络请求失败（412）”。不是代码回归。
 - **官方播放器限制**：大会员、4K、地区限制由 B 站官方 iframe 决定，应用只做承载，不要尝试绕过。
+- **影视播放参数**：`player.bilibili.com/player.html` 只识别 `episodeId`／`seasonId`，不识别旧参数 `ep_id`；移动端 UA 还会跳转到 `www.bilibili.com/blackboard/webplayer/mbplayer.html`，同样只认 `episodeId`。影视地址统一用 `pgcPlayerUrl(episodeId, cid, seasonId, common)` 生成，否则播放器会显示“无法播放”。
 - **`MainActivity.kt` 很大**：编辑时用唯一上下文定位，避免大范围替换；新增功能优先放独立文件。`BiliTextApp` 已经接近方法体上限，新增较多状态和对话框时要拆成独立的 `@Composable` 路由函数，否则可能在运行时触发 `VerifyError: Verifier rejected class MainActivityKt`（编译仍会通过）。
 - **小窗坐标是像素**：拖动时坐标由 `MiniPlayerOverlay` 本地持有，松手才写回 `BiliTextApp` 的 `miniX`／`miniY`（`rememberSaveable`）；旋转或尺寸变化由 `clampMiniPosition` 重新限制。根页面底部额外预留 78dp，其他页面 12dp，避免压住底部导航。
 - **拖动与点击**：`detectDragGestures` 只在拖动时消费事件，卡片内按钮的点击仍可用；改动小窗时不要在主卡片上包一层拦截所有事件的 `clickable`。
