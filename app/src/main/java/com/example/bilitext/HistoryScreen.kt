@@ -98,7 +98,8 @@ internal fun HistoryScreen(
     onBack: () -> Unit,
     onOpenEntry: (HistoryEntry) -> Unit,
     onLoadMore: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    actions: VideoActionState? = null
 ) {
     val focusManager = LocalFocusManager.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -163,7 +164,7 @@ internal fun HistoryScreen(
                     )
                 }
                 itemsIndexed(filtered, key = { _, entry -> "${entry.video.id}:${entry.page}" }) { index, entry ->
-                    HistoryCard(index + 1, entry, showCovers) { onOpenEntry(entry) }
+                    HistoryCard(index + 1, entry, showCovers, actions) { onOpenEntry(entry) }
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
@@ -173,7 +174,7 @@ internal fun HistoryScreen(
 }
 
 @Composable
-private fun HistoryCard(index: Int, entry: HistoryEntry, showCover: Boolean, onClick: () -> Unit) {
+private fun HistoryCard(index: Int, entry: HistoryEntry, showCover: Boolean, actions: VideoActionState? = null, onClick: () -> Unit) {
     val withCover = showCover && entry.video.cover.isNotBlank()
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp).clickable(onClick = onClick),
@@ -212,6 +213,10 @@ private fun HistoryCard(index: Int, entry: HistoryEntry, showCover: Boolean, onC
                     "${historyProgressLabel(entry)} · ${formatRelativeDate(entry.viewedAt)}",
                     color = Dim, style = MaterialTheme.typography.labelMedium
                 )
+            }
+            if (actions != null) {
+                Spacer(Modifier.width(4.dp))
+                VideoRowActionButtons(entry.video, actions)
             }
         }
     }

@@ -31,7 +31,8 @@ internal fun CollectionVideosScreen(
     onOpenVideo: (VideoItem) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
-    showCovers: Boolean
+    showCovers: Boolean,
+    actions: VideoActionState? = null
 ) {
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -68,7 +69,7 @@ internal fun CollectionVideosScreen(
                         modifier = Modifier.padding(20.dp))
                 }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
-                    VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
+                    VideoCard(index = index + 1, video = video, showCover = showCovers, actions = actions, onClick = { onOpenVideo(video) })
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }

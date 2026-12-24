@@ -366,6 +366,32 @@ private fun BiliTextApp(
     var cookie by remember { mutableStateOf(loadSession(context)) }
     val isLoggedIn = cookie.isNotBlank()
     var showLoginDialog by remember { mutableStateOf(false) }
+    val videoActions = remember {
+        VideoActionState(context, scope, { cookie }) { video ->
+            val requestCookie = cookie
+            scope.launch {
+                val pages = runCatching { BiliApi.pages(video.id, requestCookie) }.rethrowCancellation().getOrNull()
+                if (pages == null) {
+                    Toast.makeText(context, tr("加入播放列表失败"), Toast.LENGTH_SHORT).show()
+                } else {
+                    val queue = AudioQueuePlan.fromPages(video, pages, 1)
+                    runCatching {
+                        val token = AudioQueueStore.request(context, queue)
+                        val intent = Intent(context, AudioPlaybackService::class.java).apply {
+                            action = AudioPlaybackService.ACTION_APPEND
+                            putExtra(AudioPlaybackService.EXTRA_QUEUE_REQUEST, token)
+                            putExtra(AudioPlaybackService.EXTRA_TITLE, video.title)
+                            putExtra(AudioPlaybackService.EXTRA_AUTHOR, video.author)
+                        }
+                        ContextCompat.startForegroundService(context, intent)
+                        Toast.makeText(context, tr("已加入播放列表"), Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, tr("加入播放列表失败"), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
     var videos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var searchText by rememberSaveable { mutableStateOf("") }
     var submittedQuery by rememberSaveable { mutableStateOf("") }
@@ -634,6 +660,7 @@ private fun BiliTextApp(
                 libraryVideos = if (page == 1) it.items else (libraryVideos + it.items).distinctBy { item -> item.id }
                 libraryHasMore = it.hasMore
                 libraryPage = page
+                if (target == Screen.WATCH_LATER) videoActions.syncWatchLater(it.items)
                 if (libraryVideos.isEmpty()) libraryError = tr("这里暂时没有内容")
             }.onFailure { libraryError = it.message ?: tr("加载失败，请重试") }
             libraryLoading = false
@@ -971,6 +998,7 @@ private fun BiliTextApp(
         CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }
         android.webkit.WebStorage.getInstance().deleteAllData()
         BiliApi.clearCache()
+        videoActions.syncWatchLater(emptyList())
         profile = null
         libraryVideos = emptyList()
         libraryFolders = emptyList()
@@ -1084,13 +1112,14 @@ private fun BiliTextApp(
             Screen.LOGIN_WEB -> LoginWebScreen(onClose = ::back, onLoggedIn = ::completeLogin)
             Screen.FAVORITES, Screen.WATCH_LATER -> LibraryScreen(
                 title = if (screen == Screen.FAVORITES) tr("收藏的视频") else tr("稍后再看"),
-                videos = libraryVideos, isLoading = libraryLoading, errorText = libraryError,
+                videos = if (screen == Screen.WATCH_LATER) libraryVideos.filter { it.id in videoActions.watchLaterIds } else libraryVideos,
+                isLoading = libraryLoading, errorText = libraryError,
                 onBack = ::back, onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
                 folders = if (screen == Screen.FAVORITES) libraryFolders else emptyList(),
                 selectedFolderId = libraryFolderId,
                 onSelectFolder = { loadLibrary(screen, folderId = it) },
                 hasMore = libraryHasMore, onLoadMore = { loadLibrary(screen, libraryPage + 1) },
-                onRetry = { loadLibrary(screen) }, showCovers = homeDisplayOptions.covers)
+                onRetry = { loadLibrary(screen) }, showCovers = homeDisplayOptions.covers, actions = videoActions)
             Screen.HISTORY -> HistoryScreen(
                 items = historyEntries, isLoading = historyLoading, errorText = historyError,
                 hasMore = historyHasMore, showCovers = homeDisplayOptions.covers,
@@ -1103,7 +1132,7 @@ private fun BiliTextApp(
                     )
                 },
                 onLoadMore = { loadHistory(nextPage = true) },
-                onRetry = { loadHistory() })
+                onRetry = { loadHistory() }, actions = videoActions)
             Screen.AUTHOR_VIDEOS -> AuthorVideosScreen(
                 title = authorName.ifBlank { tr("UP 主视频") }, videos = authorVideos,
                 isLoading = authorLoading, errorText = authorError, onBack = ::back,
@@ -1132,7 +1161,7 @@ private fun BiliTextApp(
                         collectionId = collection.id, collectionKind = collection.kind.id,
                         collectionName = collection.name, collectionCount = collection.count
                     )
-                })
+                }, actions = videoActions)
             Screen.COLLECTION_VIDEOS -> CollectionVideosScreen(
                 title = navigation.current.collectionName.ifBlank { tr("合集") },
                 kindLabel = CollectionKind.fromId(navigation.current.collectionKind)?.label.orEmpty(),
@@ -1142,7 +1171,7 @@ private fun BiliTextApp(
                 onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
                 onLoadMore = { loadCollection(navigation.current, collectionPage + 1) },
                 onRetry = { loadCollection(navigation.current) },
-                showCovers = homeDisplayOptions.covers)
+                showCovers = homeDisplayOptions.covers, actions = videoActions)
             Screen.FOLLOWINGS -> FollowingScreen(
                 items = followingUps, isLoading = followingLoading, errorText = followingError,
                 hasMore = followingHasMore, onBack = ::back,
@@ -1194,7 +1223,8 @@ private fun BiliTextApp(
                 onContinueVideoInBackgroundChanged = {
                     continueVideoInBackground = it
                     saveContinueVideoInBackground(context, it)
-                })
+                },
+                quickAction = videoActions.quickAction, onQuickActionChanged = { videoActions.updateQuickAction(it) })
             Screen.PGC_DETAIL -> PgcDetailScreen(
                 seasonId = navigation.current.pgcSeasonId,
                 fallbackTitle = navigation.current.pgcTitle,
@@ -1259,16 +1289,7 @@ private fun BiliTextApp(
                 onNavigate = ::navigateRoot,
                 onSearch = ::search, onLoadMore = { search(submittedQuery, searchPage + 1) },
                 onOpenVideo = { navigation = navigation.push(Screen.DETAIL, it) },
-                onAppendAudio = { video ->
-                    val requestCookie = cookie
-                    scope.launch {
-                        runCatching { BiliApi.pages(video.id, requestCookie) }.rethrowCancellation()
-                            .onSuccess { appendToBackgroundQueue(video, 1, it) }
-                            .onFailure {
-                                Toast.makeText(context, tr("加入播放列表失败"), Toast.LENGTH_SHORT).show()
-                            }
-                    }
-                },
+                videoActions = videoActions,
                 videos = videos, searchText = searchText, onSearchTextChanged = { searchText = it; if (it.isBlank()) search("") },
                 submittedQuery = submittedQuery, dashboardCookie = cookie, homeDisplayOptions = homeDisplayOptions,
                 recommendVideos = recommendVideos, recommendLoading = recommendLoading, recommendError = recommendError,
@@ -1352,6 +1373,7 @@ private fun BiliTextApp(
             }
         }
     }
+    VideoActionDialogHost(videoActions)
     if (showLoginDialog) LoginDialog(
         onDismiss = { showLoginDialog = false },
         onOpenWebLogin = {
@@ -1410,7 +1432,7 @@ private fun AppScaffold(
     onSearch: (String) -> Unit,
     onLoadMore: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
-    onAppendAudio: (VideoItem) -> Unit,
+    videoActions: VideoActionState,
     videos: List<VideoItem>,
     searchText: String,
     onSearchTextChanged: (String) -> Unit,
@@ -1465,12 +1487,12 @@ private fun AppScaffold(
                     recommendVideos = recommendVideos, recommendLoading = recommendLoading, recommendError = recommendError,
                     onRefreshRecommendations = onRefreshRecommendations,
                     onOpenWatchLater = { onOpenLibrary(Screen.WATCH_LATER) }, onLogin = onLogin,
+                    videoActions = videoActions,
                     text = searchText,
                     onTextChanged = onSearchTextChanged,
                     onSearch = onSearch,
                     onLoadMore = onLoadMore,
                     onOpenVideo = onOpenVideo,
-                    onAppendAudio = onAppendAudio,
                     videos = videos,
                     isLoading = isLoading,
                     isLoadingMore = isLoadingMore,
@@ -1560,7 +1582,7 @@ private fun LoginStrip(onLogin: () -> Unit) {
 }
 
 @Composable
-internal fun VideoCard(index: Int, video: VideoItem, showCover: Boolean = false, onClick: () -> Unit) {
+internal fun VideoCard(index: Int, video: VideoItem, showCover: Boolean = false, actions: VideoActionState? = null, onClick: () -> Unit) {
     val withCover = showCover && video.cover.isNotBlank()
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp).clickable(onClick = onClick),
@@ -1591,6 +1613,8 @@ internal fun VideoCard(index: Int, video: VideoItem, showCover: Boolean = false,
                     if (!withCover) {
                         Spacer(Modifier.width(10.dp))
                         Text(tr("%s 播放", video.views), color = Dim, style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.width(10.dp))
+                        Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 if (withCover) {
@@ -1598,9 +1622,9 @@ internal fun VideoCard(index: Int, video: VideoItem, showCover: Boolean = false,
                     Text(tr("%s 播放 · %s", video.views, video.duration), color = Dim, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            if (!withCover) {
-                Spacer(Modifier.width(10.dp))
-                Text(video.duration, color = Muted, style = MaterialTheme.typography.labelMedium)
+            if (actions != null) {
+                Spacer(Modifier.width(4.dp))
+                VideoRowActionButtons(video, actions)
             }
         }
     }
@@ -1617,12 +1641,12 @@ private fun SearchScreen(
     onRefreshRecommendations: () -> Unit,
     onOpenWatchLater: () -> Unit,
     onLogin: () -> Unit,
+    videoActions: VideoActionState,
     text: String,
     onTextChanged: (String) -> Unit,
     onSearch: (String) -> Unit,
     onLoadMore: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
-    onAppendAudio: (VideoItem) -> Unit,
     videos: List<VideoItem>,
     isLoading: Boolean,
     isLoadingMore: Boolean,
@@ -1665,10 +1689,10 @@ private fun SearchScreen(
                 RecommendationFeed(
                     videos = recommendVideos, isLoading = recommendLoading, errorText = recommendError,
                     showCovers = homeDisplayOptions.covers, source = homeDisplayOptions.recommendSource,
-                    onRefresh = onRefreshRecommendations, onOpenVideo = onOpenVideo
+                    onRefresh = onRefreshRecommendations, onOpenVideo = onOpenVideo, actions = videoActions
                 )
             } else {
-                UsageDashboard(dashboardCookie, homeDisplayOptions, onOpenVideo, onOpenWatchLater, onLogin, onAppendAudio)
+                UsageDashboard(dashboardCookie, homeDisplayOptions, videoActions, onOpenVideo, onOpenWatchLater, onLogin)
             }
         } else if (isLoading) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1688,7 +1712,7 @@ private fun SearchScreen(
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
-                    VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
+                    VideoCard(index = index + 1, video = video, showCover = showCovers, actions = videoActions, onClick = { onOpenVideo(video) })
                 }
                 if (videos.isNotEmpty() && hasMore) {
                     item {
@@ -1729,7 +1753,8 @@ private fun LibraryScreen(
     hasMore: Boolean,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
-    showCovers: Boolean
+    showCovers: Boolean,
+    actions: VideoActionState? = null
 ) {
     Column(Modifier.fillMaxSize().background(Canvas)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1753,7 +1778,7 @@ private fun LibraryScreen(
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (errorText.isNotBlank()) item { RetryMessage(errorText, onRetry) }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
-                    VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
+                    VideoCard(index = index + 1, video = video, showCover = showCovers, actions = actions, onClick = { onOpenVideo(video) })
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
@@ -1784,7 +1809,8 @@ private fun AuthorVideosScreen(
     collectionsLoading: Boolean,
     collectionsError: String,
     onRetryCollections: () -> Unit,
-    onOpenCollection: (AuthorCollection) -> Unit
+    onOpenCollection: (AuthorCollection) -> Unit,
+    actions: VideoActionState? = null
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -1858,7 +1884,7 @@ private fun AuthorVideosScreen(
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
                 }
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
-                    VideoCard(index = index + 1, video = video, showCover = showCovers, onClick = { onOpenVideo(video) })
+                    VideoCard(index = index + 1, video = video, showCover = showCovers, actions = actions, onClick = { onOpenVideo(video) })
                 }
                 if (hasMore) item { LoadMoreButton(isLoading, onLoadMore) }
                 item { Spacer(Modifier.height(18.dp)) }
@@ -2003,6 +2029,8 @@ private fun SettingsScreen(
     onDefaultQualityChanged: (Int) -> Unit,
     showPgcTab: Boolean,
     onShowPgcTabChanged: (Boolean) -> Unit,
+    quickAction: QuickVideoAction,
+    onQuickActionChanged: (QuickVideoAction) -> Unit,
     onBack: () -> Unit,
     onContinueVideoInBackgroundChanged: (Boolean) -> Unit
 ) {
@@ -2016,7 +2044,7 @@ private fun SettingsScreen(
         LazyColumn(Modifier.fillMaxSize().selectableGroup(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 22.dp)) {
             item {
                 HomeDisplaySettings(homeDisplayOptions, recommendationUpsCount, onOpenRecommendationUps,
-                    onHomeDisplayOptionsChanged)
+                    onHomeDisplayOptionsChanged, quickAction, onQuickActionChanged)
                 Spacer(Modifier.height(20.dp))
                 Divider(color = Line)
                 Spacer(Modifier.height(22.dp))

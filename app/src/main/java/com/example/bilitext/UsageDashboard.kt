@@ -1,11 +1,8 @@
 package com.example.bilitext
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,27 +24,20 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
 private const val WATCH_LATER_BATCH = 4
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenVideo: (VideoItem) -> Unit, onOpenWatchLater: () -> Unit, onLogin: () -> Unit, onAppendAudio: (VideoItem) -> Unit) {
+internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, actions: VideoActionState, onOpenVideo: (VideoItem) -> Unit, onOpenWatchLater: () -> Unit, onLogin: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val statistics by remember { UsageStatsStore.get(context) }.stats.collectAsState()
     var videos by remember(cookie) { mutableStateOf(emptyList<VideoItem>()) }
     var loading by remember(cookie) { mutableStateOf(false) }
     var error by remember(cookie) { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
     var visibleCount by rememberSaveable { mutableStateOf(WATCH_LATER_BATCH) }
-    var pins by remember { mutableStateOf(HomePinStore.load(context)) }
-    var actionTarget by remember { mutableStateOf<VideoItem?>(null) }
-    var actionFavourite by remember { mutableStateOf<Boolean?>(null) }
-    var actionBusy by remember { mutableStateOf(false) }
     var periodName by rememberSaveable { mutableStateOf(UsagePeriod.WEEK.name) }
     var chartAudio by rememberSaveable { mutableStateOf(false) }
     val period = runCatching { UsagePeriod.valueOf(periodName) }.getOrDefault(UsagePeriod.WEEK)
@@ -62,6 +52,7 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
             loading = true; error = ""
             try {
                 videos = BiliApi.watchLater(cookie)
+                actions.syncWatchLater(videos)
                 visibleCount = WATCH_LATER_BATCH
             }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -70,82 +61,8 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
             awaitCancellation()
         }
     }
-
-    fun openActions(video: VideoItem) {
-        actionTarget = video
-        actionFavourite = null
-        if (cookie.isNotBlank()) {
-            scope.launch {
-                runCatching { BiliApi.isFavoured(video.id, cookie) }
-                    .onSuccess { if (actionTarget?.id == video.id) actionFavourite = it }
-                    .onFailure { if (actionTarget?.id == video.id) actionFavourite = false }
-            }
-        }
-    }
-
-    fun finishAction(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        actionBusy = false
-        actionTarget = null
-    }
-
-    fun toggleWatchLater(video: VideoItem) {
-        if (actionBusy) return
-        actionBusy = true
-        scope.launch {
-            try {
-                if (videos.any { it.id == video.id }) {
-                    BiliApi.removeWatchLater(cookie, video)
-                    videos = videos.filterNot { it.id == video.id }
-                    finishAction(tr("已移出稍后再看"))
-                } else {
-                    BiliApi.addWatchLater(cookie, video)
-                    videos = listOf(video) + videos.filterNot { it.id == video.id }
-                    finishAction(tr("已加入稍后再看"))
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                actionBusy = false
-                Toast.makeText(context, failure.message ?: tr("稍后再看操作失败，请重试"),
-                    Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    fun togglePin(video: VideoItem) {
-        val nowPinned = pins.none { it.id == video.id }
-        pins = toggleHomePin(pins, video)
-        HomePinStore.save(context, pins)
-        Toast.makeText(context, if (nowPinned) tr("已放到首页") else tr("已从首页移除"),
-            Toast.LENGTH_SHORT).show()
-        actionTarget = null
-    }
-
-    fun toggleFavourite(video: VideoItem) {
-        if (actionBusy) return
-        actionBusy = true
-        val removing = actionFavourite == true
-        scope.launch {
-            try {
-                if (removing) {
-                    BiliApi.removeFavorite(cookie, video)
-                    actionFavourite = false
-                    finishAction(tr("已移出收藏"))
-                } else {
-                    val folder = BiliApi.addFavorite(cookie, video)
-                    actionFavourite = true
-                    finishAction(tr("已加入收藏夹《%s》", folder))
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                actionBusy = false
-                Toast.makeText(context, failure.message ?: tr("收藏操作失败，请重试"),
-                    Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    val shownWatchLater = (actions.watchLaterPending + videos).distinctBy { it.id }
+        .filter { it.id in actions.watchLaterIds }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (options.usage || options.categories) item(key = "overview") {
@@ -221,18 +138,17 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                     color = Dim, style = MaterialTheme.typography.labelMedium)
             }
         }
-        if (options.pinned && pins.isNotEmpty()) {
+        if (options.pinned && actions.pins.isNotEmpty()) {
             item(key = "pins_title") {
                 Column {
                     Text(tr("放到首页"), color = Ink, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(4.dp))
-                    Text(tr("长按视频可使用更多操作。"), color = Dim,
+                    Text(tr("点右侧按钮可快捷操作或展开更多。"), color = Dim,
                         style = MaterialTheme.typography.labelMedium)
                 }
             }
-            itemsIndexed(pins, key = { _, video -> "pin_${video.id}" }) { index, video ->
-                DashboardVideoRow(index, video, options.covers,
-                    onClick = { onOpenVideo(video) }, onLongClick = { openActions(video) })
+            itemsIndexed(actions.pins, key = { _, video -> "pin_${video.id}" }) { index, video ->
+                DashboardVideoRow(index, video, options.covers, actions, onClick = { onOpenVideo(video) })
             }
         }
         if (options.watchLater) {
@@ -247,59 +163,42 @@ internal fun UsageDashboard(cookie: String, options: HomeDisplayOptions, onOpenV
                     Text(tr("登录后展示你的稍后再看视频。"), color = Muted)
                     TextButton(onClick = onLogin) { Text(tr("登录账号")) }
                 } }
-                loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                error.isNotEmpty() -> item { DashboardPanel {
+                loading && shownWatchLater.isEmpty() -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                error.isNotEmpty() && shownWatchLater.isEmpty() -> item { DashboardPanel {
                     Text(error, color = Warning)
                     TextButton(onClick = { refresh++ }) { Text(tr("重试")) }
                 } }
-                videos.isEmpty() -> item { Text(tr("暂时没有稍后再看视频"), color = Muted) }
+                shownWatchLater.isEmpty() -> item { Text(tr("暂时没有稍后再看视频"), color = Muted) }
                 else -> {
-                    itemsIndexed(videos.take(visibleCount), key = { _, video -> video.id }) { index, video ->
-                        DashboardVideoRow(index, video, options.covers,
-                            onClick = { onOpenVideo(video) }, onLongClick = { openActions(video) })
+                    itemsIndexed(shownWatchLater.take(visibleCount), key = { _, video -> video.id }) { index, video ->
+                        DashboardVideoRow(index, video, options.covers, actions, onClick = { onOpenVideo(video) })
                     }
-                    if (visibleCount < videos.size) item(key = "watch_later_more") {
+                    if (visibleCount < shownWatchLater.size) item(key = "watch_later_more") {
                         TextButton(onClick = { visibleCount += WATCH_LATER_BATCH }, modifier = Modifier.fillMaxWidth()) {
-                            Text(tr("下一批 · 还有 %d 个", videos.size - visibleCount))
+                            Text(tr("下一批 · 还有 %d 个", shownWatchLater.size - visibleCount))
                         }
                     }
                     item(key = "watch_later_hint") {
-                        Text(tr("长按视频可使用更多操作。"), color = Dim,
+                        Text(tr("点右侧按钮可快捷操作或展开更多。"), color = Dim,
                             style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
         }
     }
-    actionTarget?.let { target ->
-        VideoActionDialog(
-            video = target,
-            inWatchLater = videos.any { it.id == target.id },
-            pinned = pins.any { it.id == target.id },
-            favourite = actionFavourite,
-            busy = actionBusy,
-            canUseAccount = cookie.isNotBlank(),
-            onToggleWatchLater = { toggleWatchLater(target) },
-            onAppendAudio = { actionTarget = null; onAppendAudio(target) },
-            onTogglePin = { togglePin(target) },
-            onToggleFavourite = { toggleFavourite(target) },
-            onDismiss = { if (!actionBusy) actionTarget = null }
-        )
-    }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DashboardVideoRow(
     index: Int,
     video: VideoItem,
     showCover: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
+    actions: VideoActionState,
+    onClick: () -> Unit
 ) {
     val withCover = showCover && video.cover.isNotBlank()
     Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(if (withCover) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (withCover) {
                 VideoCover(video.cover, Modifier.width(96.dp).aspectRatio(16f / 9f))
@@ -314,6 +213,8 @@ private fun DashboardVideoRow(
             }
             Spacer(Modifier.width(8.dp))
             Text(video.duration, color = Dim, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.width(2.dp))
+            VideoRowActionButtons(video, actions)
         }
     }
 }

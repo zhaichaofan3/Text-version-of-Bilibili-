@@ -214,7 +214,7 @@ internal val englishStringsMain: Map<String, String> = mapOf(
     "暂无简介" to "No description",
     "暂无视频" to "No videos",
     "暂无收藏夹" to "No favorites folders",
-    "每次展示 4 个，点“下一批”继续；长按可移出" to "Shows 4 at a time; tap Next batch for more. Long-press to remove.",
+    "每次展示 4 个，点“下一批”继续；点右侧按钮可移出" to "Shows 4 at a time; tap Next batch for more. Use the buttons on the right to remove.",
     "长按视频画面会临时切换到 2 倍速，松手恢复当前速度。" to "Hold the video for 2× speed; release to restore.",
     "账号会话" to "Session",
     "账号设置" to "Account settings",

@@ -1,7 +1,7 @@
 ﻿# BiliText AI 交接说明
 
 > 给下一个接手本项目的 AI／协作者。先读这一份，再按需读 `README.md`（用户文档）和 `CHANGELOG.md`（最近改动与验证记录）。
-> 最后更新：2026-12-23。
+> 最后更新：2026-12-24。
 
 ## 1. 项目是什么
 
@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 ```
 
 - `tools/verify.ps1` 会为含中文的路径临时 `subst` 到 `Z:` 再运行，结束后删除盘符，因此报错路径会显示 `Z:\...`，属于正常现象。
-- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 115 项）。
+- 通过标准：`BUILD SUCCESSFUL`，Lint 0 错误（仅有 2 条既有 JavaScript 警告），全部单元测试通过（当前 117 项）。
 - APK：`app/build/outputs/apk/debug/app-debug.apk`；本地副本 `dist/BiliText-debug.apk`（不入库）。
 - CI：`.github/workflows/android.yml`，Ubuntu + JDK 17，执行 `assembleDebug + lintDebug + testDebugUnitTest`。
 
@@ -61,7 +61,8 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 | `HistoryScreen.kt` / `FollowingScreen.kt` / `CollectionScreen.kt` | 观看历史、关注列表、合集／系列 |
 | `RecommendationFeed.kt` / `RecommendationFeeds.kt` / `RecommendationSelection*.kt` | 首页推荐、来源合并、指定 UP |
 | `UsageDashboard.kt` / `UsageStatsStore.kt` / `UsagePeriods.kt` | 首屏使用概览、本地按天统计与日／周／月／季周期汇总 |
-| `HomePins.kt` / `VideoActionMenu.kt` | 放到首页的自选视频存储（`home_pins`），以及首屏视频长按菜单（稍后再看、音频队列、首页、收藏） |
+| `HomePins.kt` / `VideoActionMenu.kt` | 放到首页的自选视频存储（`home_pins`），以及旧版长按菜单组件 |
+| `VideoActions.kt` | 视频列表共享操作状态 `VideoActionState`、右侧扩展／快捷按钮 `VideoRowActionButtons`、完整菜单对话框 `VideoActionDialogHost`、设置项 `QuickActionSettings`；`QuickVideoAction` 保存在 `appearance` 的 `quick_video_action` |
 | `DownloadStore.kt` / `MediaDownloadWorker.kt` / `DownloadScreens.kt` | 下载索引、WorkManager 合成 MP4/M4A、缓存页与另存为 |
 | `LoginWebScreen.kt` / `LoginPolicy.kt` / `LoginSessionValidator.kt` | 官方网页登录、跳转策略、会话校验 |
 | `AuthorShortcut.kt` / `AuthorShortcutUi.kt` | UP 主桌面快捷方式：图标样式、头像裁切、固定与更新、图标选择框 |
@@ -123,7 +124,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 | 存储 | 内容 |
 | --- | --- |
 | `SharedPreferences("bili_text")` | Cookie、是否继续后台视频、默认画质、是否显示影视页、自动转后台音频 |
-| `SharedPreferences("appearance")` | 颜色主题、界面语言、桌面图标、首屏显示选项（统计／分类／稍后再看／推荐／封面／推荐来源／放到首页开关） |
+| `SharedPreferences("appearance")` | 颜色主题、界面语言、桌面图标、首屏显示选项（统计／分类／稍后再看／推荐／封面／推荐来源／放到首页开关）、视频快捷按钮 `quick_video_action`（`pin`／`watch_later`／`favourite`） |
 | `SharedPreferences("audio_queue")` | 后台音频队列 JSON：分集、索引、进度、倍速、循环、区间 |
 | `SharedPreferences("video_pages")` | 每个 bvid 上次观看的分集 |
 | `SharedPreferences("usage_statistics")` | 累计使用／听音频（`usage_ms`／`audio_ms`）、分类统计，以及按天 key `day_yyyy-MM-dd`（使用、音频、24 小时分布、分类，保留 400 天）；`schema=2` |
@@ -153,7 +154,7 @@ $env:JAVA_HOME="C:\Program Files\JetBrains\IntelliJ IDEA 2024.1.7\jbr"
 powershell -ExecutionPolicy Bypass -File tools\verify.ps1
 ```
 
-预期：构建成功、Lint 0 错误、115 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
+预期：构建成功、Lint 0 错误、117 项测试 0 失败。新增纯逻辑时同步补测试，并更新 CHANGELOG 里的测试数量。
 
 ### 本地模拟器
 
@@ -196,7 +197,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 ## 10. 当前状态与接续方式
 
 - 最新提交用 `git log -1 --oneline` 查看；当前工作区干净，本地与远端一致。
-- 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）／UP 主桌面快捷方式（可选内置图标或头像，设置中可统一管理）／使用统计（日／周／月／季、趋势与分类图表、本机按天存档升级保留）。
+- 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）／UP 主桌面快捷方式（可选内置图标或头像，设置中可统一管理）／使用统计（日／周／月／季、趋势与分类图表、本机按天存档升级保留）／视频列表右侧扩展与快捷按钮（所有列表共用 `VideoActionState`，快捷操作可在设置中选择）。
 - 详细功能与操作说明见 `README.md`；每轮改动、验证方式和实测结论见 `CHANGELOG.md` 顶部。
 - 接到新需求时的固定流程：读相关文件与 README 对应章节 → 实现 → 补纯逻辑测试 → `tools/verify.ps1` → 模拟器实测并截图确认 → 更新 README／CHANGELOG → 复制 APK 到 `dist/` → 提交推送并核对远端。
 - 可选的技术改进（未被要求，不要主动做）：拆分过大的 `MainActivity.kt`、增加 Compose UI 测试、为搜索 412 增加更友好的重试／提示。

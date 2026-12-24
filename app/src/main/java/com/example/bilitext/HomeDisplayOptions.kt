@@ -67,7 +67,9 @@ internal fun HomeDisplaySettings(
     options: HomeDisplayOptions,
     selectedRecommendationCount: Int,
     onOpenRecommendationUps: () -> Unit,
-    onChanged: (HomeDisplayOptions) -> Unit
+    onChanged: (HomeDisplayOptions) -> Unit,
+    quickAction: QuickVideoAction,
+    onQuickActionChanged: (QuickVideoAction) -> Unit
 ) {
     Column {
         Text(tr("视频列表"), color = Signal, style = MaterialTheme.typography.titleLarge)
@@ -91,9 +93,9 @@ internal fun HomeDisplaySettings(
             enabled = !options.recommend) { onChanged(options.copy(usage = it).normalized()) }
         HomeDisplaySwitch(tr("常看分类"), tr("按实际观看时长排序的视频分类"), options.categories,
             enabled = !options.recommend) { onChanged(options.copy(categories = it).normalized()) }
-        HomeDisplaySwitch(tr("稍后再看预览"), tr("每次展示 4 个，点“下一批”继续；长按可移出"), options.watchLater,
+        HomeDisplaySwitch(tr("稍后再看预览"), tr("每次展示 4 个，点“下一批”继续；点右侧按钮可移出"), options.watchLater,
             enabled = !options.recommend) { onChanged(options.copy(watchLater = it).normalized()) }
-        HomeDisplaySwitch(tr("放到首页的视频"), tr("长按视频即可放到首页，最多 20 个"), options.pinned,
+        HomeDisplaySwitch(tr("放到首页的视频"), tr("用视频右侧的快捷或扩展按钮放到首页，最多 20 个"), options.pinned,
             enabled = !options.recommend) { onChanged(options.copy(pinned = it).normalized()) }
         if (options.recommend) {
             Spacer(Modifier.height(10.dp))
@@ -126,6 +128,10 @@ internal fun HomeDisplaySettings(
             Text(tr("推荐视频开启时，使用统计、常看分类和稍后再看预览暂不显示；关闭推荐后可重新开启。"),
                 color = Signal, style = MaterialTheme.typography.labelMedium)
         }
+        Spacer(Modifier.height(20.dp))
+        HorizontalDivider(color = Line)
+        Spacer(Modifier.height(22.dp))
+        QuickActionSettings(quickAction, onQuickActionChanged)
     }
 }
 

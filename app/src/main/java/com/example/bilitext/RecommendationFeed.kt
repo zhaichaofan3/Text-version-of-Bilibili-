@@ -29,7 +29,8 @@ internal fun RecommendationFeed(
     showCovers: Boolean,
     source: String,
     onRefresh: () -> Unit,
-    onOpenVideo: (VideoItem) -> Unit
+    onOpenVideo: (VideoItem) -> Unit,
+    actions: VideoActionState? = null
 ) {
     val listState = rememberLazyListState()
     var lastFirstId by remember { mutableStateOf(videos.firstOrNull()?.id.orEmpty()) }
@@ -82,7 +83,7 @@ internal fun RecommendationFeed(
             else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 itemsIndexed(videos, key = { _, item -> item.id }) { index, video ->
                     VideoCard(index = index + 1, video = video, showCover = showCovers,
-                        onClick = { onOpenVideo(video) })
+                        actions = actions, onClick = { onOpenVideo(video) })
                 }
                 item { Spacer(Modifier.height(18.dp)) }
             }
