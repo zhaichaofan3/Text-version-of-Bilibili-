@@ -63,13 +63,9 @@ internal fun saveHomeDisplayOptions(context: Context, options: HomeDisplayOption
 }
 
 @Composable
-internal fun HomeDisplaySettings(
+internal fun VideoListSettings(
     options: HomeDisplayOptions,
-    selectedRecommendationCount: Int,
-    onOpenRecommendationUps: () -> Unit,
-    onChanged: (HomeDisplayOptions) -> Unit,
-    quickAction: QuickVideoAction,
-    onQuickActionChanged: (QuickVideoAction) -> Unit
+    onChanged: (HomeDisplayOptions) -> Unit
 ) {
     Column {
         Text(tr("视频列表"), color = Signal, style = MaterialTheme.typography.titleLarge)
@@ -78,9 +74,17 @@ internal fun HomeDisplaySettings(
             color = Muted, style = MaterialTheme.typography.bodyMedium)
         HomeDisplaySwitch(tr("显示视频封面"), tr("在视频列表左侧显示封面图；关闭时保持纯文字列表。"),
             options.covers) { onChanged(options.copy(covers = it).normalized()) }
-        Spacer(Modifier.height(20.dp))
-        HorizontalDivider(color = Line)
-        Spacer(Modifier.height(22.dp))
+    }
+}
+
+@Composable
+internal fun HomeScreenSettings(
+    options: HomeDisplayOptions,
+    selectedRecommendationCount: Int,
+    onOpenRecommendationUps: () -> Unit,
+    onChanged: (HomeDisplayOptions) -> Unit
+) {
+    Column {
         Text(tr("首屏显示"), color = Signal, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
         Text(tr("分别选择要显示的内容。开启推荐视频会关闭使用统计、常看分类、稍后再看和放到首页的预览。"),
@@ -95,7 +99,7 @@ internal fun HomeDisplaySettings(
             enabled = !options.recommend) { onChanged(options.copy(categories = it).normalized()) }
         HomeDisplaySwitch(tr("稍后再看预览"), tr("每次展示 4 个，点“下一批”继续；点右侧按钮可移出"), options.watchLater,
             enabled = !options.recommend) { onChanged(options.copy(watchLater = it).normalized()) }
-        HomeDisplaySwitch(tr("放到首页的视频"), tr("用视频右侧的快捷或扩展按钮放到首页，最多 20 个"), options.pinned,
+        HomeDisplaySwitch(tr("放到首页的视频"), tr("用视频右侧的快捷或扩展按钮，或在下载缓存里点“放到首页”，最多 20 个"), options.pinned,
             enabled = !options.recommend) { onChanged(options.copy(pinned = it).normalized()) }
         if (options.recommend) {
             Spacer(Modifier.height(10.dp))
@@ -128,10 +132,6 @@ internal fun HomeDisplaySettings(
             Text(tr("推荐视频开启时，使用统计、常看分类和稍后再看预览暂不显示；关闭推荐后可重新开启。"),
                 color = Signal, style = MaterialTheme.typography.labelMedium)
         }
-        Spacer(Modifier.height(20.dp))
-        HorizontalDivider(color = Line)
-        Spacer(Modifier.height(22.dp))
-        QuickActionSettings(quickAction, onQuickActionChanged)
     }
 }
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,7 +66,7 @@ internal fun DownloadChooser(video: VideoItem, page: Int, partTitle: String, onD
 
 @Composable
 internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, autoBackgroundAudio: Boolean,
-    onPlayAudio: (DownloadEntry, Long, Float) -> Boolean) {
+    actions: VideoActionState, onPlayAudio: (DownloadEntry, Long, Float) -> Boolean) {
     val context = LocalContext.current
     val store = remember { DownloadStore.get(context) }
     val entries by store.entries.collectAsState()
@@ -120,11 +121,23 @@ internal fun DownloadsScreen(onBack: () -> Unit, onBeforeVideo: () -> Unit, auto
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (filtered.isEmpty()) item { Text(tr("暂无下载。在视频详情页选择“下载当前分集”，可保存视频或仅保存音频。"), color = Muted) }
             items(filtered, key = { it.id }) { entry ->
+                val pinned = actions.pins.any { it.id == entry.bvid }
                 Surface(color = Panel, border = BorderStroke(1.dp, Line), shape = RoundedCornerShape(10.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("${tr(entry.kind.label)} · ${tr(entry.message)}", color = if (entry.status == DownloadStatus.FAILED) Warning else Signal,
-                            style = MaterialTheme.typography.labelMedium)
-                        Spacer(Modifier.height(7.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${tr(entry.kind.label)} · ${tr(entry.message)}", color = if (entry.status == DownloadStatus.FAILED) Warning else Signal,
+                                style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                            if (entry.status == DownloadStatus.READY) {
+                                TextButton(onClick = { actions.togglePin(entry.video()) }) {
+                                    Icon(Icons.Default.PushPin, contentDescription = null,
+                                        tint = if (pinned) Signal else Muted, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (pinned) tr("从首页移除") else tr("放到首页"),
+                                        color = if (pinned) Signal else Ink)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(3.dp))
                         Text(entry.title, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(entry.label, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (entry.status in setOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING)) {

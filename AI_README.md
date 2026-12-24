@@ -69,6 +69,7 @@ powershell -ExecutionPolicy Bypass -File tools\verify.ps1   # 构建 + Lint + �
 | `ShortcutManagerScreen.kt` | 设置中的桌面图标管理页，以及独立的 `ShortcutManagerRoute` 状态与更新逻辑 |
 | `res/drawable/shortcut_icon_*.xml` | 六种内置快捷方式图标（播放／星星／爱心／闪电／书签／音乐） |
 | `AppTheme.kt` / `AppLanguage.kt` / `LauncherIcon.kt` / `HomeDisplayOptions.kt` | 主题、语言、桌面图标、首屏显示选项 |
+| `SettingsScreen.kt` | 分类设置页：设置首页与五个二级页面（外观与语言、首页与导航、视频列表与快捷按钮、播放设置、桌面快捷方式） |
 | `EnglishStrings*.kt` | 中文到英文的文案映射，按模块拆分后汇总到 `EnglishStrings.kt` |
 | `PlayerScripts.kt` / `PlaybackPolicy.kt` / `WbiSigner.kt` | 播放器注入脚本、媒体地址校验、WBI 签名 |
 | `app/src/test/java/com/example/bilitext/*Test.kt` | 纯 JVM 单元测试（JUnit 4，无 Robolectric／Mockito） |
@@ -198,7 +199,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 ## 10. 当前状态与接续方式
 
 - 最新提交用 `git log -1 --oneline` 查看；当前工作区干净，本地与远端一致。
-- 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）／UP 主桌面快捷方式（可选内置图标或头像，设置中可统一管理）／使用统计（日／周／月／季、趋势与分类图表、本机按天存档升级保留）／视频列表右侧扩展与快捷按钮（所有列表共用 `VideoActionState`，快捷操作可在设置中选择）。
+- 已实现：搜索／推荐／关注／合集／历史／影视（PGC）／收藏／稍后再看／下载与离线播放（下载缓存可放到首页）／后台音频与播放列表／区间循环／多集记忆／分享／双语／主题／桌面图标／后台小窗（可拖动、可最小化、关闭、回到视频）／UP 主桌面快捷方式（可选内置图标或头像，设置中可统一管理）／使用统计（日／周／月／季、趋势与分类图表、本机按天存档升级保留）／视频列表右侧扩展与快捷按钮（所有列表共用 `VideoActionState`，快捷操作可在设置中选择）／设置分类二级菜单。
 - 详细功能与操作说明见 `README.md`；每轮改动、验证方式和实测结论见 `CHANGELOG.md` 顶部。
 - 接到新需求时的固定流程：读相关文件与 README 对应章节 → 实现 → 补纯逻辑测试 → `tools/verify.ps1` → 模拟器实测并截图确认 → 更新 README／CHANGELOG → 复制 APK 到 `dist/` → 提交推送并核对远端。
 - 可选的技术改进（未被要求，不要主动做）：拆分过大的 `MainActivity.kt`、增加 Compose UI 测试、为搜索 412 增加更友好的重试／提示。
