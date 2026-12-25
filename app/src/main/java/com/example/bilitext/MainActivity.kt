@@ -461,6 +461,8 @@ private fun BiliTextApp(
     var followingHasMore by remember { mutableStateOf(false) }
     var followingLoaded by remember { mutableStateOf(false) }
     var followingJob by remember { mutableStateOf<Job?>(null) }
+    var followingPins by remember { mutableStateOf(emptyList<FollowedUp>()) }
+    var followingPinsOwner by remember { mutableStateOf(0L) }
     var isAudioLoading by remember { mutableStateOf(false) }
     var audioStatus by remember { mutableStateOf("") }
     var lastAudioPage by rememberSaveable { mutableStateOf(1) }
@@ -888,6 +890,20 @@ private fun BiliTextApp(
             if (cookie == requestCookie) followingLoading = false
         }
     }
+    fun toggleUpPin(up: FollowedUp) {
+        val owner = followingPinsOwner.takeIf { it > 0L } ?: profile?.mid?.takeIf { it > 0L } ?: return
+        val updated = toggleFollowingPin(followingPins, up)
+        followingPinsOwner = owner
+        followingPins = updated
+        FollowingPinStore.save(context, owner, updated)
+        Toast.makeText(context, if (updated.any { it.mid == up.mid }) tr("已置顶") else tr("已取消置顶"),
+            Toast.LENGTH_SHORT).show()
+    }
+    LaunchedEffect(profile?.mid) {
+        val owner = profile?.mid?.takeIf { it > 0L } ?: 0L
+        followingPinsOwner = owner
+        followingPins = if (owner > 0L) FollowingPinStore.load(context, owner) else emptyList()
+    }
     LaunchedEffect(cookie) {
         profile = null
         followingJob?.cancel()
@@ -1175,6 +1191,13 @@ private fun BiliTextApp(
             Screen.FOLLOWINGS -> FollowingScreen(
                 items = followingUps, isLoading = followingLoading, errorText = followingError,
                 hasMore = followingHasMore, onBack = ::back,
+                pins = followingPins, onTogglePin = ::toggleUpPin,
+                onSearchUps = { keyword, page ->
+                    val requestCookie = cookie
+                    val mid = profile?.mid?.takeIf { it > 0L }
+                        ?: BiliApi.profile(requestCookie).also { if (cookie == requestCookie) profile = it }.mid
+                    BiliApi.searchFollowings(requestCookie, mid, keyword, page)
+                },
                 onOpenUp = { up -> navigation = navigation.push(Screen.AUTHOR_VIDEOS, authorMid = up.mid, authorName = up.name) },
                 onLoadMore = { loadFollowings(followingPage + 1) },
                 onRetry = { loadFollowings(if (followingUps.isEmpty()) 1 else followingPage + 1) })
@@ -3446,7 +3469,20 @@ internal object BiliApi {
             "https://api.bilibili.com/x/relation/followings?vmid=$mid&pn=${page.coerceAtLeast(1)}&ps=30&order=desc&order_type=attention&type=0",
             cookie, "https://space.bilibili.com/$mid/relation/follow"
         ).optJSONObject("data") ?: return@withContext FollowingPage(emptyList(), false)
-        val list = data.optJSONArray("list") ?: return@withContext FollowingPage(emptyList(), false)
+        parseFollowingPage(data, page, 30)
+    }
+
+    suspend fun searchFollowings(cookie: String, mid: Long, keyword: String, page: Int = 1): FollowingPage = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(keyword.trim(), "UTF-8")
+        val data = request(
+            "https://api.bilibili.com/x/relation/followings/search?vmid=$mid&name=$encoded&pn=${page.coerceAtLeast(1)}&ps=20",
+            cookie, "https://space.bilibili.com/$mid/relation/follow"
+        ).optJSONObject("data") ?: return@withContext FollowingPage(emptyList(), false)
+        parseFollowingPage(data, page, 20)
+    }
+
+    private fun parseFollowingPage(data: JSONObject, page: Int, pageSize: Int): FollowingPage {
+        val list = data.optJSONArray("list") ?: return FollowingPage(emptyList(), false)
         val items = buildList {
             for (i in 0 until list.length()) {
                 val item = list.optJSONObject(i) ?: continue
@@ -3462,7 +3498,7 @@ internal object BiliApi {
             }
         }
         val total = data.optInt("total", 0)
-        FollowingPage(items, page * 30 < total)
+        return FollowingPage(items, if (total > 0) page * pageSize < total else items.size >= pageSize)
     }
 
     suspend fun followingFeed(cookie: String, offset: String = ""): FollowingFeedPage = withContext(Dispatchers.IO) {

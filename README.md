@@ -101,6 +101,8 @@ Windows 完整验证（构建、Lint、单元测试）：
 
 在“个人 → 我的关注”查看当前账号关注的 UP 主，列表显示头像、昵称、认证标识和签名，可向下加载更多。点击某位 UP 主进入其视频页，顶部优先展示该 UP 主的“合集和系列”，与哔哩哔哩空间页一致：每个合集或系列显示名称和视频数量，横向滑动查看。
 
+每个 UP 主右侧有置顶按钮，点一下置顶到列表最前并显示“置顶”标记，再点取消置顶；置顶按账号分别保存在本机，应用升级后保留，未加载到的置顶 UP 主也会直接显示在顶部。关注列表顶部支持搜索 UP 主，输入昵称或关键词后点搜索即可在全部关注中查找（不只当前已加载分页），支持加载更多和清空搜索；搜索时匹配的置顶 UP 主同样排在最前。
+
 点击某个合集或系列进入内容页，按分集顺序列出其中的视频，支持分页加载；返回后保留 UP 主页面和原位置，再返回回到关注列表。合集内容页同样遵循“显示视频封面”开关。
 
 关注列表需要账号登录；如果账号在哔哩哔哩隐私设置中隐藏了关注列表，接口可能返回错误或空列表，页面会给出提示。合集和系列加载失败时会在 UP 主页面显示重试入口；没有合集和系列时该区域自动隐藏。
@@ -189,7 +191,8 @@ Windows 完整验证（构建、Lint、单元测试）：
 - `app/src/main/java/com/example/bilitext/VideoBackgroundHandoff.kt`：视频切出时接续后台音频
 - `app/src/main/java/com/example/bilitext/UsageStatsStore.kt`：本机使用与收听统计
 - `app/src/main/java/com/example/bilitext/UsageDashboard.kt`：搜索首屏概览与稍后再看预览
-- `app/src/main/java/com/example/bilitext/FollowingScreen.kt`：关注列表与 UP 主条目
+- `app/src/main/java/com/example/bilitext/FollowingScreen.kt`：关注列表、UP 主条目、搜索与置顶按钮
+- `app/src/main/java/com/example/bilitext/FollowingPins.kt`：关注列表置顶 UP 的本地存储与排序逻辑
 - `app/src/main/java/com/example/bilitext/HistoryScreen.kt`：观看历史列表、观看进度与续播入口
 - `app/src/main/java/com/example/bilitext/PgcScreens.kt`：影视首页、番剧／电影卡片、搜索与选集详情
 - `app/src/main/java/com/example/bilitext/AuthorCollections.kt`：合集和系列的数据模型
